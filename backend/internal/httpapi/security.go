@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/hex"
+	
 	"fmt"
 	"strings"
 
@@ -56,5 +56,5 @@ func verifyPassword(encoded, password string) bool {
 }
 
 func randomObjectKey(id string) string {
-	return hex.EncodeToString([]byte(id[:8])) + "/" + id
+	return "staging/" + id
 }

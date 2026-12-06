@@ -17,6 +17,7 @@ import (
 )
 
 const maxShareHours = 24 * 30
+const maxUserStorageBytes int64 = 1 << 30
 const uploadURLLifetime = 10 * time.Minute
 
 type uploadRequest struct {
@@ -62,8 +63,16 @@ func (s *Server) createUpload(w http.ResponseWriter,r *http.Request) {
 	id,err:=newID();if err!=nil { writeError(w,500,"internal_error","Could not create upload");return }
 	key:=randomObjectKey(id)
 	expires:=time.Now().Add(time.Duration(input.ExpiresInHours)*time.Hour)
-	_,err=s.db.ExecContext(r.Context(),`INSERT INTO files(id,owner_id,original_name,object_key,content_type,size_bytes,scan_status,expires_at) VALUES($1,$2,$3,$4,$5,$6,'pending_scan',$7)`,id,userIDFrom(r),name,key,contentType,input.SizeBytes,expires)
+	tx,err:=s.db.BeginTx(r.Context(),nil)
 	if err!=nil { writeError(w,500,"database_error","Could not create upload");return }
+	defer tx.Rollback()
+	if _,err=tx.ExecContext(r.Context(),"SELECT pg_advisory_xact_lock(hashtextextended($1,0))",userIDFrom(r));err!=nil { writeError(w,500,"database_error","Could not reserve storage quota");return }
+	var used int64
+	if err=tx.QueryRowContext(r.Context(),"SELECT COALESCE(SUM(size_bytes),0)::BIGINT FROM files WHERE owner_id=$1 AND scan_status<>'rejected' AND (expires_at IS NULL OR expires_at>NOW())",userIDFrom(r)).Scan(&used);err!=nil { writeError(w,500,"database_error","Could not check storage quota");return }
+	if used+input.SizeBytes>maxUserStorageBytes { writeError(w,413,"storage_quota_exceeded","This account has reached its 1 GB storage limit");return }
+	_,err=tx.ExecContext(r.Context(),`INSERT INTO files(id,owner_id,original_name,object_key,content_type,size_bytes,scan_status,expires_at) VALUES($1,$2,$3,$4,$5,$6,'pending_scan',$7)`,id,userIDFrom(r),name,key,contentType,input.SizeBytes,expires)
+	if err!=nil { writeError(w,500,"database_error","Could not create upload");return }
+	if err=tx.Commit();err!=nil { writeError(w,500,"database_error","Could not reserve upload");return }
 	uploadURL,err:=s.store.PresignPut(r.Context(),key,uploadURLLifetime)
 	if err!=nil { _,_=s.db.ExecContext(r.Context(),"DELETE FROM files WHERE id=$1",id);writeError(w,503,"storage_unavailable","File storage is temporarily unavailable");return }
 	writeJSON(w,http.StatusCreated,map[string]any{"file_id":id,"upload_url":uploadURL.String(),"upload_method":"PUT","expires_at":expires,"upload_url_expires_in_seconds":int(uploadURLLifetime.Seconds()),"max_file_bytes":s.cfg.MaxFileBytes})

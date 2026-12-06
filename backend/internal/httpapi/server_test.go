@@ -10,7 +10,7 @@ import (
 )
 
 func TestHealth(t *testing.T) {
-	handler := New(nil,nil,nil,config.Config{AllowedOrigin:"https://app.example.test"})
+	handler := New(nil,nil,nil,config.Config{AllowedOrigins:[]string{"https://app.example.test"}})
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet,"/api/v1/health",nil)
 	handler.ServeHTTP(recorder,request)

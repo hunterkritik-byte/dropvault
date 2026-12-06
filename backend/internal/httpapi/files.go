@@ -73,9 +73,9 @@ func (s *Server) createUpload(w http.ResponseWriter,r *http.Request) {
 	_,err=tx.ExecContext(r.Context(),`INSERT INTO files(id,owner_id,original_name,object_key,content_type,size_bytes,scan_status,expires_at) VALUES($1,$2,$3,$4,$5,$6,'pending_scan',$7)`,id,userIDFrom(r),name,key,contentType,input.SizeBytes,expires)
 	if err!=nil { writeError(w,500,"database_error","Could not create upload");return }
 	if err=tx.Commit();err!=nil { writeError(w,500,"database_error","Could not reserve upload");return }
-	uploadURL,err:=s.store.PresignPut(r.Context(),key,uploadURLLifetime)
+	uploadURL,uploadFields,err:=s.store.PresignUpload(r.Context(),key,contentType,s.cfg.MaxFileBytes,uploadURLLifetime)
 	if err!=nil { _,_=s.db.ExecContext(r.Context(),"DELETE FROM files WHERE id=$1",id);writeError(w,503,"storage_unavailable","File storage is temporarily unavailable");return }
-	writeJSON(w,http.StatusCreated,map[string]any{"file_id":id,"upload_url":uploadURL.String(),"upload_method":"PUT","expires_at":expires,"upload_url_expires_in_seconds":int(uploadURLLifetime.Seconds()),"max_file_bytes":s.cfg.MaxFileBytes})
+	writeJSON(w,http.StatusCreated,map[string]any{"file_id":id,"upload_url":uploadURL.String(),"upload_method":"POST","upload_fields":uploadFields,"expires_at":expires,"upload_url_expires_in_seconds":int(uploadURLLifetime.Seconds()),"max_file_bytes":s.cfg.MaxFileBytes})
 }
 
 func (s *Server) completeUpload(w http.ResponseWriter,r *http.Request) {

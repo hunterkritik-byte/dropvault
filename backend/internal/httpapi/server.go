@@ -12,9 +12,13 @@ import (
 	"github.com/hunterkritik-byte/dropvault/backend/internal/storage"
 )
 
+func allowedOrigin(allowed []string, origin string) bool { for _,item:=range allowed { if item==origin { return true } }; return false }
+
 type malwareScanner interface { Scan(context.Context, io.Reader) error }
 
-func NewCleanupRunner(db *sql.DB, store *storage.S3) *Server { return &Server{db: db, store: store} }\n\ntype Server struct {
+func NewCleanupRunner(db *sql.DB, store *storage.S3) *Server { return &Server{db: db, store: store} }
+
+type Server struct {
 	db *sql.DB
 	store *storage.S3
 	scanner malwareScanner
@@ -52,7 +56,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
 		origin:=r.Header.Get("Origin")
 		if origin!="" {
-			if origin!=s.cfg.AllowedOrigin { writeError(w,403,"origin_not_allowed","Origin is not allowed"); return }
+			if !allowedOrigin(s.cfg.AllowedOrigins,origin) { writeError(w,403,"origin_not_allowed","Origin is not allowed"); return }
 			w.Header().Set("Access-Control-Allow-Origin",origin)
 			w.Header().Set("Access-Control-Allow-Credentials","true")
 			w.Header().Set("Vary","Origin")

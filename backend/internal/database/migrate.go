@@ -6,7 +6,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
-	"sort"
+	"sort"\n\t"strings"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"

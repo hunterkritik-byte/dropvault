@@ -21,6 +21,7 @@ export const api = {
   logout: () => request<{ status: string }>("/auth/logout", { method: "POST" }),
   files: async () => (await request<{ files: FileRecord[] }>("/files")).files,
   deleteFile: (id: string) => request<{ status: string }>(`/files/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  revokeShare: (id: string) => request<{ status: string }>(`/shares/${encodeURIComponent(id)}`, { method: "DELETE" }),
   createShare: (id: string, expiresInHours: number) => request<{ id: string; url: string; expires_at: string }>(`/files/${encodeURIComponent(id)}/shares`, { method: "POST", body: JSON.stringify({ expires_in_hours: expiresInHours }) }),
   share: (token: string) => request<ShareInfo>(`/shares/${encodeURIComponent(token)}`),
   downloadURL: (token: string) => `${API_BASE_URL}/api/v1/shares/${encodeURIComponent(token)}/download`,

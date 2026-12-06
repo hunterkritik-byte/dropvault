@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-	"time"
+	"time"\n\n\tmalware "github.com/hunterkritik-byte/dropvault/backend/internal/scanner"
 	"unicode"
 )
 

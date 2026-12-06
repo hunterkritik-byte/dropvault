@@ -63,12 +63,12 @@ Requirements: Go 1.24+, Node.js 24+, npm, Docker Compose, and an Android SDK onl
    cp .env.example .env
    ```
 
-   The values in `.env.example` are local-development credentials only. Go does not load `.env` automatically; export the variables in your shell or use a local environment loader. Vite reads `VITE_*` variables from `.env`.
+   The values in `.env.example` are local-development credentials only. Go does not load `.env` automatically; export the variables in your shell or use a local environment loader. Vite reads `VITE_*` variables from `.env`. The Compose stack also creates the local bucket and applies its browser CORS policy.
 
 3. Run the Go API from the repository root:
 
    ```bash
-   go mod download
+   go mod tidy
    go run ./backend/cmd/api
    ```
 
@@ -173,7 +173,7 @@ Build the Go API container from the repository root:
 docker build -f backend/Dockerfile -t dropvault-api .
 ```
 
-Deploy the API with managed PostgreSQL, private S3-compatible object storage, and a reachable ClamAV service. Configure HTTPS, exact `ALLOWED_ORIGINS`, `PUBLIC_APP_URL`, and `VITE_API_BASE_URL`. Deploy the web frontend to Vercel or another static host.
+Deploy the API with managed PostgreSQL, private S3-compatible object storage, and a reachable ClamAV service. Configure HTTPS, exact `ALLOWED_ORIGINS`, `PUBLIC_APP_URL`, and `VITE_API_BASE_URL`. Deploy the web frontend to Vercel or another static host. Prefer a custom domain where the web app and API are same-site (for example, `dropvault.example` and `api.dropvault.example`) so browser cookie restrictions do not block authenticated cross-origin requests.
 
 ## Before a broad public launch
 

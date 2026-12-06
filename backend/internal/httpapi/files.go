@@ -77,15 +77,16 @@ func (s *Server) completeUpload(w http.ResponseWriter,r *http.Request) {
 	if errors.Is(err,sql.ErrNoRows) { writeError(w,404,"upload_not_found","Pending upload was not found");return }
 	if err!=nil { writeError(w,500,"database_error","Could not verify upload");return }
 	info,err:=s.store.Stat(r.Context(),key)
-	if err!=nil || info.Size!=expected {
-		writeError(w,422,"upload_incomplete","Uploaded object is missing or its size does not match");return
-	}
-	object,err:=s.store.Open(r.Context(),key)
+	if err!=nil || info.Size!=expected { writeError(w,422,"upload_incomplete","Uploaded object is missing or its size does not match");return }
+	quarantineKey:=key+".scan"
+	if err:=s.store.Snapshot(r.Context(),key,quarantineKey);err!=nil { writeError(w,503,"storage_unavailable","Could not snapshot uploaded file for scanning");return }
+	object,err:=s.store.Open(r.Context(),quarantineKey)
 	if err!=nil { writeError(w,503,"storage_unavailable","Could not read uploaded file");return }
 	scanErr:=s.scanner.Scan(r.Context(),object)
 	closeErr:=object.Close()
 	if scanErr!=nil {
-		if errors.Is(scanErr, malware.ErrInfected) {
+		if errors.Is(scanErr,malware.ErrInfected) {
+			_ = s.store.Delete(r.Context(),quarantineKey)
 			_ = s.store.Delete(r.Context(),key)
 			_,_=s.db.ExecContext(r.Context(),"UPDATE files SET scan_status='rejected' WHERE id=$1 AND owner_id=$2",id,userIDFrom(r))
 			writeError(w,422,"file_rejected","The file did not pass the malware safety scan");return
@@ -94,7 +95,8 @@ func (s *Server) completeUpload(w http.ResponseWriter,r *http.Request) {
 	}
 	if closeErr!=nil { writeError(w,503,"storage_unavailable","Could not finish reading uploaded file");return }
 	finalKey:=key+".clean"
-	if err:=s.store.Promote(r.Context(),key,finalKey);err!=nil { writeError(w,503,"storage_unavailable","Could not finalize scanned file");return }
+	if err:=s.store.Promote(r.Context(),quarantineKey,finalKey);err!=nil { writeError(w,503,"storage_unavailable","Could not finalize scanned file");return }
+	_ = s.store.Delete(r.Context(),key)
 	result,err:=s.db.ExecContext(r.Context(),"UPDATE files SET object_key=$1,scan_status='available' WHERE id=$2 AND owner_id=$3 AND scan_status='pending_scan' AND (expires_at IS NULL OR expires_at>NOW())",finalKey,id,userIDFrom(r))
 	if err!=nil { _=s.store.Delete(r.Context(),finalKey);writeError(w,500,"database_error","Could not complete upload");return }
 	rows,_:=result.RowsAffected()

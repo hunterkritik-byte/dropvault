@@ -103,7 +103,7 @@ func (s *Server) completeUpload(w http.ResponseWriter,r *http.Request) {
 		writeError(w,503,"scanner_unavailable","The file is quarantined because its safety scan could not complete");return
 	}
 	if closeErr!=nil { writeError(w,503,"storage_unavailable","Could not finish reading uploaded file");return }
-	finalKey:=key+".clean"
+	finalKey:="files/"+id
 	if err:=s.store.Promote(r.Context(),quarantineKey,finalKey);err!=nil { writeError(w,503,"storage_unavailable","Could not finalize scanned file");return }
 	_ = s.store.Delete(r.Context(),key)
 	result,err:=s.db.ExecContext(r.Context(),"UPDATE files SET object_key=$1,scan_status='available' WHERE id=$2 AND owner_id=$3 AND scan_status='pending_scan' AND (expires_at IS NULL OR expires_at>NOW())",finalKey,id,userIDFrom(r))
@@ -190,7 +190,7 @@ func (s *Server) revokeShare(w http.ResponseWriter,r *http.Request) {
 }
 
 func (s *Server) cleanupExpired(ctx context.Context) error {
-	rows,err:=s.db.QueryContext(ctx,"SELECT id::text,object_key FROM files WHERE expires_at IS NOT NULL AND expires_at<=NOW() ORDER BY expires_at LIMIT 100")
+	rows,err:=s.db.QueryContext(ctx,"SELECT id::text,object_key FROM files WHERE scan_status='rejected' OR (expires_at IS NOT NULL AND expires_at<=NOW()) ORDER BY expires_at NULLS FIRST LIMIT 100")
 	if err!=nil{return err}
 	type expired struct{id,key string}
 	var items []expired
@@ -199,7 +199,7 @@ func (s *Server) cleanupExpired(ctx context.Context) error {
 	rows.Close()
 	for _,item:=range items{
 		if err:=s.store.Delete(ctx,item.key);err!=nil{continue}
-		if _,err:=s.db.ExecContext(ctx,"DELETE FROM files WHERE id=$1 AND expires_at<=NOW()",item.id);err!=nil{return err}
+		if _,err:=s.db.ExecContext(ctx,"DELETE FROM files WHERE id=$1 AND (scan_status='rejected' OR (expires_at IS NOT NULL AND expires_at<=NOW()))",item.id);err!=nil{return err}
 	}
 	_,err=s.db.ExecContext(ctx,"DELETE FROM sessions WHERE expires_at<=NOW()")
 	return err

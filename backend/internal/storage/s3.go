@@ -44,6 +44,16 @@ func (s *S3) Stat(ctx context.Context, key string) (minio.ObjectInfo, error) {
 func (s *S3) Open(ctx context.Context, key string) (*minio.Object, error) {
 	return s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
 }
+func (s *S3) Promote(ctx context.Context, sourceKey, destinationKey string) error {
+	_, err := s.client.CopyObject(ctx, minio.CopyDestOptions{Bucket:s.bucket,Object:destinationKey}, minio.CopySrcOptions{Bucket:s.bucket,Object:sourceKey})
+	if err != nil { return fmt.Errorf("promote scanned object: %w",err) }
+	if err := s.client.RemoveObject(ctx,s.bucket,sourceKey,minio.RemoveObjectOptions{}); err != nil {
+		_ = s.client.RemoveObject(ctx,s.bucket,destinationKey,minio.RemoveObjectOptions{})
+		return fmt.Errorf("remove quarantine object: %w",err)
+	}
+	return nil
+}
+
 func (s *S3) Delete(ctx context.Context, key string) error {
 	return s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
 }

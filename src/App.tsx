@@ -1,113 +1,182 @@
-import { useRef, useState } from "react";
-import { CloudUpload, ShieldCheck, Clock3, Link2, File, X, ArrowUpRight, LockKeyhole, Menu } from "lucide-react";
-
-type SelectedFile = { name: string; size: number; type: string };
+import { useEffect, useRef, useState } from "react";
+import { ArrowDownToLine, ArrowUpRight, Check, Clock3, CloudUpload, Copy, File, LockKeyhole, LogOut, ShieldCheck, Trash2 } from "lucide-react";
+import { api, type FileRecord, type ShareInfo, type User } from "./api";
 
 const formatBytes = (bytes: number) => {
   if (bytes < 1024) return bytes + " B";
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+};
+const shareToken = () => {
+  const match = window.location.pathname.match(/^\/share\/([A-Za-z0-9_-]+)\/?$/);
+  return match?.[1] ?? null;
 };
 
 export function App() {
+  const token = shareToken();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [file, setFile] = useState<SelectedFile | null>(null);
-  const [expiry, setExpiry] = useState("24 hours");
-  const [copied, setCopied] = useState(false);
-  const [notice, setNotice] = useState("Choose a file to preview the sharing flow.");
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [files, setFiles] = useState<FileRecord[]>([]);
+  const [share, setShare] = useState<ShareInfo | null>(null);
+  const [mode, setMode] = useState<"login" | "register">("register");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [fileExpiry, setFileExpiry] = useState(720);
+  const [shareExpiry, setShareExpiry] = useState(24);
+  const [progress, setProgress] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [shareURL, setShareURL] = useState("");
 
-  const chooseFile = (candidate?: globalThis.File) => {
-    if (!candidate) return;
-    if (candidate.size > 10 * 1024 * 1024) {
-      setNotice("This preview is limited to 10 MB per file.");
-      setFile(null);
+  const refreshFiles = async () => setFiles(await api.files());
+
+  useEffect(() => {
+    if (token) {
+      api.share(token).then(setShare).catch((e: Error) => setError(e.message));
       return;
     }
-    setFile({ name: candidate.name, size: candidate.size, type: candidate.type || "Unknown file type" });
-    setCopied(false);
-    setNotice("File selected. Upload and sharing will be enabled when the storage service is connected.");
+    api.me().then(setUser).catch(() => setUser(null));
+  }, [token]);
+
+  useEffect(() => {
+    if (user) refreshFiles().catch((e: Error) => setError(e.message));
+  }, [user]);
+
+  const authenticate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const signedIn = mode === "register" ? await api.register(email, password) : await api.login(email, password);
+      setUser(signedIn); setPassword(""); setNotice("You're signed in.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not sign in."); }
+    finally { setBusy(false); }
   };
 
-  const copyDemoLink = async () => {
-    const demoLink = "https://dropvault.example/share/demo-link";
+  const upload = async () => {
+    if (!file) return;
+    setBusy(true); setError(""); setNotice(""); setProgress(5); setShareURL("");
     try {
-      await navigator.clipboard.writeText(demoLink);
-      setCopied(true);
-      setNotice("Demo link copied. This is a placeholder, not a live share link.");
-    } catch {
-      setNotice("Clipboard access is unavailable in this browser.");
-    }
+      const id = await api.upload(file, fileExpiry, setProgress);
+      const link = await api.createShare(id, Math.min(shareExpiry, fileExpiry));
+      setShareURL(link.url);
+      setNotice("Upload scanned and stored. Your share link is ready.");
+      setFile(null);
+      if (inputRef.current) inputRef.current.value = "";
+      await refreshFiles();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Upload failed.");
+      await refreshFiles().catch(() => undefined);
+    } finally { setBusy(false); }
   };
+
+  const createLink = async (item: FileRecord) => {
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const link = await api.createShare(item.id, 24);
+      setShareURL(link.url); setNotice("A new share link was created.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not create link."); }
+    finally { setBusy(false); }
+  };
+
+  const removeFile = async (item: FileRecord) => {
+    if (!window.confirm(`Permanently delete "${item.name}" and revoke its links?`)) return;
+    setBusy(true); setError("");
+    try { await api.deleteFile(item.id); await refreshFiles(); setNotice("File deleted and its share links revoked."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not delete file."); }
+    finally { setBusy(false); }
+  };
+
+  const copyLink = async () => {
+    try { await navigator.clipboard.writeText(shareURL); setNotice("Share link copied."); }
+    catch { setError("Clipboard access is unavailable. Copy the link manually."); }
+  };
+
+  const signOut = async () => {
+    try { await api.logout(); } finally { setUser(null); setFiles([]); setNotice(""); }
+  };
+
+  if (token) return (
+    <main className="share-page">
+      <a className="brand" href="/"><span className="brand-mark"><LockKeyhole size={19} /></span><span>dropvault<span className="brand-dot">.</span></span></a>
+      <section className="share-card">
+        <span className="share-icon"><ShieldCheck size={28} /></span>
+        <div className="eyebrow">SECURE FILE SHARE</div>
+        {share ? <>
+          <h1>Your file is ready.</h1>
+          <p className="share-filename">{share.name}</p>
+          <p className="muted">{formatBytes(share.size_bytes)} · Expires {new Date(share.expires_at).toLocaleString()}</p>
+          <a className="primary-button" href={api.downloadURL(token)}><ArrowDownToLine size={17} /> Download file</a>
+          <p className="fine-print">This link grants access to this file. Only download files you trust.</p>
+        </> : error ? <><h1>Share unavailable</h1><p className="muted">{error}</p></> : <><h1>Checking your link…</h1><p className="muted">Verifying expiration and access.</p></>}
+      </section>
+    </main>
+  );
 
   return (
     <main className="app-shell">
       <header className="topbar">
-        <a className="brand" href="#" aria-label="DropVault home">
-          <span className="brand-mark"><LockKeyhole size={19} /></span>
-          <span>dropvault<span className="brand-dot">.</span></span>
-        </a>
-        <nav className={menuOpen ? "nav-links open" : "nav-links"}>
-          <a href="#how-it-works">How it works</a>
-          <a href="#security">Security</a>
-          <a href="#pricing">Pricing</a>
-        </nav>
-        <button className="menu-button" onClick={() => setMenuOpen(!menuOpen)} aria-label="Toggle navigation"><Menu /></button>
-        <a className="top-cta" href="#upload">Get started <ArrowUpRight size={15} /></a>
+        <a className="brand" href="/"><span className="brand-mark"><LockKeyhole size={19} /></span><span>dropvault<span className="brand-dot">.</span></span></a>
+        <div className="topbar-right">
+          <span className="secure-label"><ShieldCheck size={15} /> PRIVATE FILE SHARING</span>
+          {user && <button className="signout-button" onClick={signOut}><LogOut size={15} /> Sign out</button>}
+        </div>
       </header>
 
-      <section className="hero">
-        <div className="hero-copy">
-          <div className="eyebrow"><span className="pulse" /> PRIVATE FILE SHARING, SIMPLIFIED</div>
-          <h1>Share files.<br /><span>Keep control.</span></h1>
-          <p className="hero-description">A calmer way to send files. Create temporary links, choose when they expire, and stay in control of what you share.</p>
-          <div className="hero-actions">
-            <a className="primary-button" href="#upload">Share a file <ArrowUpRight size={17} /></a>
-            <a className="text-button" href="#how-it-works">See how it works <span>→</span></a>
+      {!user ? (
+        <section className="auth-layout">
+          <div className="auth-intro">
+            <div className="eyebrow"><span className="pulse" /> PRIVATE FILE SHARING, SIMPLIFIED</div>
+            <h1>Share files.<br /><span>Keep control.</span></h1>
+            <p className="hero-description">Upload files to private cloud storage, scan them before sharing, and control access with links that expire.</p>
+            <div className="trust-line"><ShieldCheck size={16} /> Private storage · Malware scanning · Revocable links</div>
           </div>
-          <div className="trust-line"><ShieldCheck size={16} /> Designed around privacy and control</div>
-        </div>
-        <div className="hero-visual" aria-label="Illustration of a file being securely shared">
-          <div className="orbit orbit-one" /><div className="orbit orbit-two" />
-          <div className="glow" />
-          <div className="floating-chip chip-top"><ShieldCheck size={15} /> Private by design</div>
-          <div className="file-card">
-            <div className="file-icon"><File size={28} /></div>
-            <div className="file-meta"><strong>project-brief.pdf</strong><span>2.4 MB · PDF document</span></div>
-            <span className="file-check"><ShieldCheck size={17} /></span>
-            <div className="file-progress"><span /></div>
-            <div className="file-card-foot"><span>Ready to share</span><span>100%</span></div>
+          <form className="auth-card" onSubmit={authenticate}>
+            <div className="eyebrow">YOUR DROPVAULT ACCOUNT</div>
+            <h2>{mode === "register" ? "Create your account" : "Welcome back"}</h2>
+            <p className="muted">Your files are private to your account.</p>
+            <label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>
+            <label>Password<input type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} minLength={mode === "register" ? 12 : 1} required value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "register" ? "At least 12 characters" : "Your password"} /></label>
+            {mode === "register" && <p className="fine-print">Use at least 12 characters. Keep your password private.</p>}
+            {error && <p className="error-message" role="alert">{error}</p>}
+            {notice && <p className="success-message" role="status">{notice}</p>}
+            <button className="create-button" disabled={busy}>{busy ? "Please wait…" : mode === "register" ? "Create account" : "Sign in"} <ArrowUpRight size={16} /></button>
+            <p className="auth-switch">{mode === "register" ? "Already have an account?" : "New to DropVault?"} <button type="button" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>{mode === "register" ? "Sign in" : "Create account"}</button></p>
+          </form>
+        </section>
+      ) : (
+        <section className="dashboard">
+          <div className="dashboard-heading"><div><div className="eyebrow">YOUR PRIVATE WORKSPACE</div><h1>Good to see you.</h1><p className="muted">{user.email}</p></div><div className="storage-chip"><ShieldCheck size={16} /> Files stay private until you share them</div></div>
+          <div className="dashboard-grid">
+            <section className="panel upload-panel-real">
+              <div className="panel-heading"><div><div className="eyebrow">UPLOAD</div><h2>Share a new file</h2></div><CloudUpload size={23} /></div>
+              <input ref={inputRef} type="file" hidden onChange={e => setFile(e.target.files?.[0] ?? null)} />
+              <button className="drop-zone" onClick={() => inputRef.current?.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); setFile(e.dataTransfer.files?.[0] ?? null); }}>
+                <span className="upload-icon"><CloudUpload size={28} /></span>
+                <strong>{file ? file.name : "Drop a file here, or browse"}</strong>
+                <span>{file ? formatBytes(file.size) : "Maximum file size: 100 MB"}</span>
+              </button>
+              <div className="form-row"><label htmlFor="file-expiry">Delete file after</label><select id="file-expiry" value={fileExpiry} onChange={e => setFileExpiry(Number(e.target.value))}><option value={24}>24 hours</option><option value={168}>7 days</option><option value={720}>30 days</option></select></div>
+              <div className="form-row"><label htmlFor="share-expiry">Share link expires after</label><select id="share-expiry" value={shareExpiry} onChange={e => setShareExpiry(Number(e.target.value))}><option value={1}>1 hour</option><option value={24}>24 hours</option><option value={168}>7 days</option><option value={720}>30 days</option></select></div>
+              {busy && progress > 0 && <div className="progress-wrap"><div className="progress-track"><span style={{ width: progress + "%" }} /></div><small>{progress < 85 ? "Uploading…" : "Scanning and finalizing…"}</small></div>}
+              <button className="create-button" disabled={!file || busy} onClick={upload}>{busy ? "Working…" : "Upload and create link"} <ArrowUpRight size={16} /></button>
+              <p className="fine-print">Uploads are sent directly to private object storage and must pass malware scanning before sharing.</p>
+            </section>
+
+            <section className="panel files-panel">
+              <div className="panel-heading"><div><div className="eyebrow">YOUR STORAGE</div><h2>Your files <span className="count-pill">{files.length}</span></h2></div><button className="refresh-button" onClick={() => refreshFiles()} aria-label="Refresh files">↻</button></div>
+              {files.length === 0 ? <div className="empty-state"><File size={28} /><strong>No files yet</strong><span>Your uploaded files will appear here.</span></div> :
+                <div className="file-list">{files.map(item => <article className="file-row" key={item.id}><span className="file-row-icon"><File size={18} /></span><div className="file-row-info"><strong title={item.name}>{item.name}</strong><span>{formatBytes(item.size_bytes)} · {item.status === "available" ? "Scanned and ready" : item.status.replace("_", " ")}</span></div><div className="file-row-actions">{item.status === "available" && <button title="Create share link" onClick={() => createLink(item)} disabled={busy}><Copy size={15} /></button>}<button title="Delete file" onClick={() => removeFile(item)} disabled={busy}><Trash2 size={15} /></button></div></article>)}</div>}
+            </section>
           </div>
-          <div className="floating-chip chip-bottom"><Clock3 size={15} /> Link expires automatically</div>
-        </div>
-      </section>
-
-      <section className="feature-strip" id="how-it-works">
-        <article><span className="feature-icon"><Link2 /></span><div><strong>Links you control</strong><p>Share with a link you can revoke.</p></div></article>
-        <article><span className="feature-icon"><Clock3 /></span><div><strong>Automatic expiry</strong><p>Choose how long access lasts.</p></div></article>
-        <article id="security"><span className="feature-icon"><ShieldCheck /></span><div><strong>Privacy-first design</strong><p>Private storage is the default.</p></div></article>
-      </section>
-
-      <section className="upload-section" id="upload">
-        <div className="section-heading"><div className="eyebrow">THE SIMPLE WAY TO SHARE</div><h2>Ready when you are.</h2><p>Choose a file and preview your sharing settings.</p></div>
-        <div className="upload-panel">
-          <input ref={inputRef} type="file" hidden onChange={(event) => chooseFile(event.target.files?.[0])} />
-          <button className="drop-zone" onClick={() => inputRef.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); chooseFile(event.dataTransfer.files?.[0]); }}>
-            <span className="upload-icon"><CloudUpload size={28} /></span>
-            <strong>Drop a file here, or <u>browse</u></strong>
-            <span>Preview limit: 10 MB · Any file type shown for demo</span>
-          </button>
-          {file && <div className="selected-file"><span className="selected-file-icon"><File size={18} /></span><div><strong>{file.name}</strong><span>{formatBytes(file.size)} · {file.type}</span></div><button onClick={() => setFile(null)} aria-label="Remove selected file"><X size={17} /></button></div>}
-          <div className="settings-row"><label htmlFor="expiry">Link expiration</label><select id="expiry" value={expiry} onChange={(event) => setExpiry(event.target.value)}><option>1 hour</option><option>24 hours</option><option>7 days</option><option>30 days</option></select></div>
-          <button className="create-button" disabled={!file} onClick={() => setNotice("Demo only: connect the Go API and private object storage before creating real share links.")}>Create secure link <ArrowUpRight size={17} /></button>
-          <div className="notice" role="status">{notice}</div>
-          {file && <button className="demo-copy" onClick={copyDemoLink}>{copied ? "Copied placeholder link" : "Preview copy-link interaction"} <Link2 size={14} /></button>}
-        </div>
-        <p className="disclaimer">This initial build is an interface preview. Files are not uploaded or stored yet, and generated links are not live.</p>
-      </section>
-
-      <section className="pricing-section" id="pricing"><div><div className="eyebrow">SIMPLE PLANS</div><h2>Start free. Share with confidence.</h2><p>Pricing will be activated after storage and billing are integrated.</p></div><div className="price-card"><span>COMING SOON</span><strong>Free <small>/ beta</small></strong><p>Early access while we build the core sharing experience.</p></div></section>
-      <footer><a className="brand" href="#"><span className="brand-mark"><LockKeyhole size={16} /></span><span>dropvault<span className="brand-dot">.</span></span></a><span>Share with control.</span><span>© {new Date().getFullYear()} DropVault</span></footer>
+          {shareURL && <div className="share-result"><div><Check size={18} /><div><strong>Your share link is ready</strong><span>{shareURL}</span></div></div><button onClick={copyLink}><Copy size={15} /> Copy link</button></div>}
+          {error && <p className="error-message" role="alert">{error}</p>}
+          {notice && <p className="success-message" role="status">{notice}</p>}
+        </section>
+      )}
+      <footer><a className="brand" href="/"><span className="brand-mark"><LockKeyhole size={16} /></span><span>dropvault<span className="brand-dot">.</span></span></a><span><ShieldCheck size={13} /> Secure sharing, with control.</span><span>© {new Date().getFullYear()} DropVault</span></footer>
     </main>
   );
 }

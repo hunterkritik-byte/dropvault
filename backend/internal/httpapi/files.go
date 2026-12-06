@@ -9,8 +9,11 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-	"time"\n\n\tmalware "github.com/hunterkritik-byte/dropvault/backend/internal/scanner"
+	"time",
 	"unicode"
+
+	malware "github.com/hunterkritik-byte/dropvault/backend/internal/scanner"
+
 )
 
 const maxShareHours = 24 * 30
@@ -82,8 +85,7 @@ func (s *Server) completeUpload(w http.ResponseWriter,r *http.Request) {
 	scanErr:=s.scanner.Scan(r.Context(),object)
 	closeErr:=object.Close()
 	if scanErr!=nil {
-		if errors.Is(scanErr,errors.Join()) { /* no-op: preserve scanner result below */ }
-		if strings.Contains(strings.ToLower(scanErr.Error()),"rejected by malware scanner") {
+		if errors.Is(scanErr, malware.ErrInfected) {
 			_ = s.store.Delete(r.Context(),key)
 			_,_=s.db.ExecContext(r.Context(),"UPDATE files SET scan_status='rejected' WHERE id=$1 AND owner_id=$2",id,userIDFrom(r))
 			writeError(w,422,"file_rejected","The file did not pass the malware safety scan");return

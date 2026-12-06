@@ -2,7 +2,7 @@
   "CORSRules": [
     {
       "AllowedOrigins": ["http://localhost:5173", "https://localhost"],
-      "AllowedMethods": ["PUT", "GET", "HEAD"],
+      "AllowedMethods": ["POST", "GET", "HEAD"],
       "AllowedHeaders": ["*"],
       "ExposeHeaders": ["ETag"],
       "MaxAgeSeconds": 3000

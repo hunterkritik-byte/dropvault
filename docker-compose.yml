@@ -27,6 +27,19 @@ services:
     volumes:
       - dropvault-objects:/data
 
+  minio-init:
+    image: minio/mc:latest
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      until mc alias set local http://minio:9000 dropvault-local replace-this-local-secret; do sleep 2; done;
+      mc mb --ignore-existing local/dropvault;
+      mc cors set local/dropvault /config/minio-cors.json;
+      "
+    volumes:
+      - ./infra/minio-cors.json:/config/minio-cors.json:ro
+
   clamav:
     image: clamav/clamav:stable
     ports:

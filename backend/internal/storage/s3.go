@@ -25,10 +25,16 @@ func (s *S3) EnsureBucket(ctx context.Context, region string) error {
 	if err := s.client.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{Region: region}); err != nil { return fmt.Errorf("create storage bucket: %w", err) }
 	return nil
 }
-func (s *S3) PresignPut(ctx context.Context, key string, expiry time.Duration) (*url.URL, error) {
-	u, err := s.client.PresignedPutObject(ctx, s.bucket, key, expiry)
-	if err != nil { return nil, fmt.Errorf("create upload URL: %w", err) }
-	return u, nil
+func (s *S3) PresignUpload(ctx context.Context,key,contentType string,maxBytes int64,expiry time.Duration)(*url.URL,map[string]string,error) {
+	policy:=minio.NewPostPolicy()
+	if err:=policy.SetBucket(s.bucket);err!=nil{return nil,nil,err}
+	if err:=policy.SetKey(key);err!=nil{return nil,nil,err}
+	if err:=policy.SetContentLengthRange(1,maxBytes);err!=nil{return nil,nil,err}
+	if err:=policy.SetContentType(contentType);err!=nil{return nil,nil,err}
+	if err:=policy.SetExpires(time.Now().Add(expiry));err!=nil{return nil,nil,err}
+	u,fields,err:=s.client.PresignedPostPolicy(ctx,policy)
+	if err!=nil{return nil,nil,fmt.Errorf("create upload policy: %w",err)}
+	return u,fields,nil
 }
 func (s *S3) PresignGet(ctx context.Context, key, filename string, expiry time.Duration) (*url.URL, error) {
 	params := make(url.Values)

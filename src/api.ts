@@ -6,11 +6,9 @@ export type ShareInfo = { name: string; content_type: string; size_bytes: number
 type UploadTicket = { file_id: string; upload_url: string; upload_method: "PUT" };
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${API_BASE_URL}/api/v1${path}`, {
-    ...init,
-    credentials: "include",
-    headers: { ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers },
-  });
+  const headers = new Headers(init.headers);
+  if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const response = await fetch(`${API_BASE_URL}/api/v1${path}`, { ...init, credentials: "include", headers });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.message || `Request failed (${response.status})`);
   return payload as T;

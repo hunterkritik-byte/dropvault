@@ -33,7 +33,7 @@ func main() {
 
 	av := scanner.ClamAV{Address:cfg.ClamAVAddress,Timeout:3*time.Minute}
 	handler := httpapi.New(db,objects,av,cfg)
-	server := &http.Server{Addr:cfg.Addr,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:30*time.Second,WriteTimeout:30*time.Second,IdleTimeout:90*time.Second}
+	server := &http.Server{Addr:cfg.Addr,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:30*time.Second,WriteTimeout:4*time.Minute,IdleTimeout:90*time.Second,MaxHeaderBytes:1<<20}
 
 	ctx, stop := signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
 	defer stop()

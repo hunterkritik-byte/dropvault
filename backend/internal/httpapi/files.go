@@ -93,10 +93,12 @@ func (s *Server) completeUpload(w http.ResponseWriter,r *http.Request) {
 		writeError(w,503,"scanner_unavailable","The file is quarantined because its safety scan could not complete");return
 	}
 	if closeErr!=nil { writeError(w,503,"storage_unavailable","Could not finish reading uploaded file");return }
-	result,err:=s.db.ExecContext(r.Context(),"UPDATE files SET scan_status='available' WHERE id=$1 AND owner_id=$2 AND scan_status='pending_scan' AND (expires_at IS NULL OR expires_at>NOW())",id,userIDFrom(r))
-	if err!=nil { writeError(w,500,"database_error","Could not complete upload");return }
+	finalKey:=key+".clean"
+	if err:=s.store.Promote(r.Context(),key,finalKey);err!=nil { writeError(w,503,"storage_unavailable","Could not finalize scanned file");return }
+	result,err:=s.db.ExecContext(r.Context(),"UPDATE files SET object_key=$1,scan_status='available' WHERE id=$2 AND owner_id=$3 AND scan_status='pending_scan' AND (expires_at IS NULL OR expires_at>NOW())",finalKey,id,userIDFrom(r))
+	if err!=nil { _=s.store.Delete(r.Context(),finalKey);writeError(w,500,"database_error","Could not complete upload");return }
 	rows,_:=result.RowsAffected()
-	if rows==0 { writeError(w,409,"upload_expired","Upload expired or is no longer pending");return }
+	if rows==0 { _=s.store.Delete(r.Context(),finalKey);writeError(w,409,"upload_expired","Upload expired or is no longer pending");return }
 	writeJSON(w,200,map[string]string{"status":"available","file_id":id})
 }
 

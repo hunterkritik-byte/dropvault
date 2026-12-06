@@ -22,7 +22,7 @@ func TestHealth(t *testing.T) {
 }
 
 func TestCORSRejectsUnlistedOrigin(t *testing.T) {
-	handler:=New(nil,nil,nil,config.Config{AllowedOrigin:"https://app.example.test"})
+	handler:=New(nil,nil,nil,config.Config{AllowedOrigins:[]string{"https://app.example.test"}})
 	recorder:=httptest.NewRecorder()
 	request:=httptest.NewRequest(http.MethodGet,"/api/v1/health",nil)
 	request.Header.Set("Origin","https://evil.example")

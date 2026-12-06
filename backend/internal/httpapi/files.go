@@ -207,6 +207,9 @@ func (s *Server) cleanupExpired(ctx context.Context) error {
 }
 
 func (s *Server) RunCleanup(ctx context.Context) {
+	cleanupCtx,cancel:=context.WithTimeout(ctx,2*time.Minute)
+	if err:=s.cleanupExpired(cleanupCtx);err!=nil{log.Printf("dropvault cleanup: %v",err)}
+	cancel()
 	ticker:=time.NewTicker(time.Hour)
 	defer ticker.Stop()
 	for {

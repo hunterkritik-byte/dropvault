@@ -213,7 +213,7 @@ func (s *Server) RunCleanup(ctx context.Context) {
 		case <-ctx.Done(): return
 		case <-ticker.C:
 			cleanupCtx,cancel:=context.WithTimeout(ctx,2*time.Minute)
-			if err:=s.cleanupExpired(cleanupCtx);err!=nil{fmt.Printf("dropvault cleanup: %v\n",err)}
+			if err:=s.cleanupExpired(cleanupCtx);err!=nil{log.Printf("dropvault cleanup: %v\n",err)}
 			cancel()
 		}
 	}

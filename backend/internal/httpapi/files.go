@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
-	"time",
+	"time"
 	"unicode"
 
 	malware "github.com/hunterkritik-byte/dropvault/backend/internal/scanner"

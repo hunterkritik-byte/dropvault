@@ -14,7 +14,7 @@ import (
 
 type malwareScanner interface { Scan(context.Context, io.Reader) error }
 
-type Server struct {
+func NewCleanupRunner(db *sql.DB, store *storage.S3) *Server { return &Server{db: db, store: store} }\n\ntype Server struct {
 	db *sql.DB
 	store *storage.S3
 	scanner malwareScanner

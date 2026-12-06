@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDownToLine, ArrowUpRight, Check, Clock3, CloudUpload, Copy, File, LockKeyhole, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import { api, type FileRecord, type ShareInfo, type User } from "./api";
 
@@ -45,7 +45,7 @@ export function App() {
     if (user) refreshFiles().catch((e: Error) => setError(e.message));
   }, [user]);
 
-  const authenticate = async (event: React.FormEvent) => {
+  const authenticate = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {

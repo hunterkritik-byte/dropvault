@@ -41,8 +41,8 @@ func New(db *sql.DB, store *storage.S3, scan malwareScanner, cfg config.Config) 
 	mux.Handle("DELETE /api/v1/files/{id}", s.requireAuth(http.HandlerFunc(s.deleteFile)))
 	mux.Handle("POST /api/v1/files/{id}/shares", s.requireAuth(s.limiter.limit(20,time.Minute,http.HandlerFunc(s.createShare))))
 	mux.Handle("DELETE /api/v1/shares/{id}", s.requireAuth(http.HandlerFunc(s.revokeShare)))
-	mux.HandleFunc("GET /api/v1/shares/{token}", s.getShare)
-	mux.HandleFunc("GET /api/v1/shares/{token}/download", s.downloadShare)
+	mux.Handle("GET /api/v1/shares/{token}", s.limiter.limit(120,time.Minute,http.HandlerFunc(s.getShare)))
+	mux.Handle("GET /api/v1/shares/{token}/download", s.limiter.limit(60,time.Minute,http.HandlerFunc(s.downloadShare)))
 	return s.cors(securityHeaders(mux))
 }
 

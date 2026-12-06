@@ -22,23 +22,24 @@ type Server struct {
 	db *sql.DB
 	store *storage.S3
 	scanner malwareScanner
+	limiter *rateLimiter
 	cfg config.Config
 }
 
 func New(db *sql.DB, store *storage.S3, scan malwareScanner, cfg config.Config) http.Handler {
-	s := &Server{db: db, store: store, scanner: scan, cfg: cfg}
+	s := &Server{db: db, store: store, scanner: scan, cfg: cfg, limiter: newRateLimiter()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", s.health)
 	mux.HandleFunc("GET /api/v1/ready", s.ready)
-	mux.HandleFunc("POST /api/v1/auth/register", s.register)
-	mux.HandleFunc("POST /api/v1/auth/login", s.login)
+	mux.Handle("POST /api/v1/auth/register", s.limiter.limit(5,time.Minute,http.HandlerFunc(s.register)))
+	mux.Handle("POST /api/v1/auth/login", s.limiter.limit(10,time.Minute,http.HandlerFunc(s.login)))
 	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
 	mux.Handle("GET /api/v1/auth/me", s.requireAuth(http.HandlerFunc(s.me)))
-	mux.Handle("POST /api/v1/uploads", s.requireAuth(http.HandlerFunc(s.createUpload)))
-	mux.Handle("POST /api/v1/uploads/{id}/complete", s.requireAuth(http.HandlerFunc(s.completeUpload)))
+	mux.Handle("POST /api/v1/uploads", s.requireAuth(s.limiter.limit(20,time.Minute,http.HandlerFunc(s.createUpload))))
+	mux.Handle("POST /api/v1/uploads/{id}/complete", s.requireAuth(s.limiter.limit(30,time.Minute,http.HandlerFunc(s.completeUpload))))
 	mux.Handle("GET /api/v1/files", s.requireAuth(http.HandlerFunc(s.listFiles)))
 	mux.Handle("DELETE /api/v1/files/{id}", s.requireAuth(http.HandlerFunc(s.deleteFile)))
-	mux.Handle("POST /api/v1/files/{id}/shares", s.requireAuth(http.HandlerFunc(s.createShare)))
+	mux.Handle("POST /api/v1/files/{id}/shares", s.requireAuth(s.limiter.limit(20,time.Minute,http.HandlerFunc(s.createShare))))
 	mux.Handle("DELETE /api/v1/shares/{id}", s.requireAuth(http.HandlerFunc(s.revokeShare)))
 	mux.HandleFunc("GET /api/v1/shares/{token}", s.getShare)
 	mux.HandleFunc("GET /api/v1/shares/{token}/download", s.downloadShare)

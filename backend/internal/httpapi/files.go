@@ -45,7 +45,7 @@ func cleanFilename(name string) string {
 		if unicode.IsControl(r) || r == '/' || r == '\\' { continue }
 		b.WriteRune(r)
 	}
-	name = strings.TrimSpace(b.String())
+	name = strings.TrimSpace(strings.ReplaceAll(b.String(), `"` , ""))
 	if len(name) > 180 { name = name[:180] }
 	return name
 }
@@ -198,7 +198,7 @@ func (s *Server) cleanupExpired(ctx context.Context) error {
 	if err:=rows.Err();err!=nil{rows.Close();return err}
 	rows.Close()
 	for _,item:=range items{
-		if err:=s.store.Delete(ctx,item.key);err!=nil{continue}
+		if err:=s.store.Delete(ctx,item.key);err!=nil{continue}\n\t\t_ = s.store.Delete(ctx,item.key+".scan")
 		if _,err:=s.db.ExecContext(ctx,"DELETE FROM files WHERE id=$1 AND (scan_status='rejected' OR (expires_at IS NOT NULL AND expires_at<=NOW()))",item.id);err!=nil{return err}
 	}
 	_,err=s.db.ExecContext(ctx,"DELETE FROM sessions WHERE expires_at<=NOW()")

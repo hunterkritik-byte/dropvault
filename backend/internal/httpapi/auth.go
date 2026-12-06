@@ -45,6 +45,7 @@ func (s *Server) login(w http.ResponseWriter,r *http.Request) {
 	var input credentials
 	if !decodeJSON(w,r,&input) { return }
 	email:=strings.ToLower(strings.TrimSpace(input.Email))
+	if len(input.Password)>128 { writeError(w,401,"invalid_credentials","Email or password is incorrect");return }
 	var id,hash string
 	var created time.Time
 	err:=s.db.QueryRowContext(r.Context(),"SELECT id::text,password_hash,created_at FROM users WHERE email=$1",email).Scan(&id,&hash,&created)

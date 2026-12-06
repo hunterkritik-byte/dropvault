@@ -22,8 +22,12 @@ jobs:
           cache-dependency-path: go.mod
       - name: Resolve Go modules and checksums
         run: go mod tidy
+      - name: Format Go source
+        run: gofmt -w backend
       - name: Test API
         run: go test ./...
+      - name: Vet Go source
+        run: go vet ./...
 
   web:
     name: Web production build

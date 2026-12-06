@@ -52,7 +52,7 @@ func Load() (Config,error) {
 	if err!=nil || u.Scheme=="" || u.Host=="" { return Config{},fmt.Errorf("PUBLIC_APP_URL must be an absolute URL") }
 	for _,origin:=range cfg.AllowedOrigins {
 		parsed,err:=url.Parse(origin)
-		if err!=nil || parsed.Scheme=="" || parsed.Host=="" { return Config{},fmt.Errorf("ALLOWED_ORIGINS contains an invalid origin") }
+		if err!=nil || (parsed.Scheme!="http" && parsed.Scheme!="https") || parsed.Host=="" || (parsed.Path!="" && parsed.Path!="/") || parsed.RawQuery!="" || parsed.Fragment!="" { return Config{},fmt.Errorf("ALLOWED_ORIGINS must contain only exact http(s) origins") }
 	}
 	return cfg,nil
 }

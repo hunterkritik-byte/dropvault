@@ -94,7 +94,7 @@ func (s *Server) me(w http.ResponseWriter,r *http.Request) {
 func (s *Server) logout(w http.ResponseWriter,r *http.Request) {
 	cookie,err:=r.Cookie(sessionCookie)
 	if err==nil { _,_=s.db.ExecContext(r.Context(),"DELETE FROM sessions WHERE token_hash=$1",tokenHash(cookie.Value)) }
-	http.SetCookie(w,&http.Cookie{Name:sessionCookie,Value:"",Path:"/api/v1",MaxAge:-1,HttpOnly:true,Secure:s.cfg.CookieSecure,SameSite:http.SameSiteLaxMode})
+	http.SetCookie(w,&http.Cookie{Name:sessionCookie,Value:"",Path:"/api/v1",MaxAge:-1,HttpOnly:true,Secure:s.cfg.CookieSecure,SameSite:http.SameSiteNoneMode})
 	writeJSON(w,200,map[string]string{"status":"signed_out"})
 }
 

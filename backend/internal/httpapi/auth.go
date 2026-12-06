@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"database/sql"
 	"net/http"
 	"net/mail"
 	"strings"
@@ -63,7 +62,7 @@ func (s *Server) createSession(w http.ResponseWriter,r *http.Request,userID,emai
 	if err!=nil{return userResponse{},err}
 	expires:=time.Now().Add(sessionLifetime)
 	if _,err=s.db.ExecContext(r.Context(),"INSERT INTO sessions(id,user_id,token_hash,expires_at) VALUES($1,$2,$3,$4)",id,userID,hash,expires);err!=nil{return userResponse{},err}
-	http.SetCookie(w,&http.Cookie{Name:sessionCookie,Value:token,Path:"/api/v1",Expires:expires,MaxAge:int(sessionLifetime.Seconds()),HttpOnly:true,Secure:s.cfg.CookieSecure,SameSite:http.SameSiteLaxMode})
+	http.SetCookie(w,&http.Cookie{Name:sessionCookie,Value:token,Path:"/api/v1",Expires:expires,MaxAge:int(sessionLifetime.Seconds()),HttpOnly:true,Secure:s.cfg.CookieSecure,SameSite:http.SameSiteNoneMode})
 	var created time.Time
 	_ = s.db.QueryRowContext(r.Context(),"SELECT created_at FROM users WHERE id=$1",userID).Scan(&created)
 	return userResponse{ID:userID,Email:email,CreatedAt:created},nil
@@ -99,4 +98,3 @@ func (s *Server) logout(w http.ResponseWriter,r *http.Request) {
 	writeJSON(w,200,map[string]string{"status":"signed_out"})
 }
 
-var _ = sql.ErrNoRows

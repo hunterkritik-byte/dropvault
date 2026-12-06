@@ -30,6 +30,7 @@ export function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [shareURL, setShareURL] = useState("");
+  const [shareId, setShareId] = useState("");
 
   const refreshFiles = async () => setFiles(await api.files());
 
@@ -61,7 +62,7 @@ export function App() {
     try {
       const id = await api.upload(file, fileExpiry, setProgress);
       const link = await api.createShare(id, Math.min(shareExpiry, fileExpiry));
-      setShareURL(link.url);
+      setShareURL(link.url); setShareId(link.id);
       setNotice("Upload scanned and stored. Your share link is ready.");
       setFile(null);
       if (inputRef.current) inputRef.current.value = "";
@@ -76,7 +77,7 @@ export function App() {
     setBusy(true); setError(""); setNotice("");
     try {
       const link = await api.createShare(item.id, 24);
-      setShareURL(link.url); setNotice("A new share link was created.");
+      setShareURL(link.url); setShareId(link.id); setNotice("A new share link was created.");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not create link."); }
     finally { setBusy(false); }
   };
@@ -92,6 +93,14 @@ export function App() {
   const copyLink = async () => {
     try { await navigator.clipboard.writeText(shareURL); setNotice("Share link copied."); }
     catch { setError("Clipboard access is unavailable. Copy the link manually."); }
+  };
+
+  const revokeCurrentShare = async () => {
+    if (!shareId) return;
+    setBusy(true); setError("");
+    try { await api.revokeShare(shareId); setShareURL(""); setShareId(""); setNotice("Share link revoked. It can no longer be used."); }
+    catch (e) { setError(e instanceof Error ? e.message : "Could not revoke link."); }
+    finally { setBusy(false); }
   };
 
   const signOut = async () => {
@@ -171,7 +180,7 @@ export function App() {
                 <div className="file-list">{files.map(item => <article className="file-row" key={item.id}><span className="file-row-icon"><File size={18} /></span><div className="file-row-info"><strong title={item.name}>{item.name}</strong><span>{formatBytes(item.size_bytes)} · {item.status === "available" ? "Scanned and ready" : item.status.replace("_", " ")}</span></div><div className="file-row-actions">{item.status === "available" && <button title="Create share link" onClick={() => createLink(item)} disabled={busy}><Copy size={15} /></button>}<button title="Delete file" onClick={() => removeFile(item)} disabled={busy}><Trash2 size={15} /></button></div></article>)}</div>}
             </section>
           </div>
-          {shareURL && <div className="share-result"><div><Check size={18} /><div><strong>Your share link is ready</strong><span>{shareURL}</span></div></div><button onClick={copyLink}><Copy size={15} /> Copy link</button></div>}
+          {shareURL && <div className="share-result"><div><Check size={18} /><div><strong>Your share link is ready</strong><span>{shareURL}</span></div></div><div className="share-actions"><button onClick={copyLink}><Copy size={15} /> Copy link</button><button className="revoke-button" onClick={revokeCurrentShare} disabled={busy}>Revoke</button></div></div>}
           {error && <p className="error-message" role="alert">{error}</p>}
           {notice && <p className="success-message" role="status">{notice}</p>}
         </section>

@@ -19,7 +19,7 @@ Privacy-first file sharing with private object storage, malware scanning, expiri
 
 - Email/password registration and login
 - Database-backed sessions and logout
-- File upload tickets using short-lived presigned S3 PUT URLs
+- File upload tickets using short-lived size-restricted S3 POST policies
 - Upload size verification and ClamAV scan before making files shareable
 - Private file listing and owner-authorized deletion
 - Random share tokens (only token hashes are stored)
@@ -122,7 +122,7 @@ The browser uploads directly to the object store using a presigned URL. Configur
   "CORSRules": [
     {
       "AllowedOrigins": ["http://localhost:5173", "https://localhost"],
-      "AllowedMethods": ["PUT", "GET", "HEAD"],
+      "AllowedMethods": ["POST", "GET", "HEAD"],
       "AllowedHeaders": ["*"],
       "ExposeHeaders": ["ETag"],
       "MaxAgeSeconds": 3000
@@ -152,7 +152,7 @@ Keep the bucket private. Do not enable public-read access. Never expose S3 crede
 | GET | `/api/v1/shares/{token}` | Public token |
 | GET | `/api/v1/shares/{token}/download` | Public token |
 
-Registration requires a password of at least 12 characters. Uploads are limited to 100 MB and file/share expiry is limited to 30 days in this initial release.
+Registration requires a password of at least 12 characters. Uploads are limited to 100 MB per file and 1 GB per account; file/share expiry is limited to 30 days in this initial release.
 
 ## Android APK
 

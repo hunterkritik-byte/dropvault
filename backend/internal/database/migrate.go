@@ -6,7 +6,8 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
-	"sort"\n\t"strings"
+	"sort",
+	"strings"
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
@@ -41,7 +42,11 @@ func Migrate(ctx context.Context, db *sql.DB) error {
 		if err != nil { return err }
 		tx, err := db.BeginTx(ctx, nil)
 		if err != nil { return err }
-		if _, err = tx.ExecContext(ctx, string(body)); err == nil { _, err = tx.ExecContext(ctx, "INSERT INTO schema_migrations(name) VALUES($1)", name) }
+		for _, statement := range strings.Split(string(body), ";") {
+			if strings.TrimSpace(statement) == "" { continue }
+			if _, err = tx.ExecContext(ctx, statement); err != nil { break }
+		}
+		if err == nil { _, err = tx.ExecContext(ctx, "INSERT INTO schema_migrations(name) VALUES($1)", name) }
 		if err != nil { _ = tx.Rollback(); return fmt.Errorf("apply %s: %w", name, err) }
 		if err := tx.Commit(); err != nil { return err }
 	}

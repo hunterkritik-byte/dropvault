@@ -17,7 +17,9 @@ func (l *rateLimiter) limit(max int, window time.Duration, next http.Handler) ht
 	return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request) {
 		host,_,err:=net.SplitHostPort(r.RemoteAddr)
 		if err!=nil { host=r.RemoteAddr }
-		route:=r.Pattern\n\t\tif route=="" { route=r.URL.Path }\n\t\tkey:=host+"|"+route
+		route:=r.Pattern
+		if route=="" { route=r.URL.Path }
+		key:=host+"|"+route
 		now:=time.Now()
 		l.mu.Lock()
 		entry:=l.entries[key]

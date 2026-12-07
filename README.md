@@ -175,6 +175,14 @@ docker build -f backend/Dockerfile -t dropvault-api .
 
 Deploy the API with managed PostgreSQL, private S3-compatible object storage, and a reachable ClamAV service. Configure HTTPS, exact `ALLOWED_ORIGINS`, `PUBLIC_APP_URL`, and `VITE_API_BASE_URL`. Deploy the web frontend to Vercel or another static host. Prefer a custom domain where the web app and API are same-site (for example, `dropvault.example` and `api.dropvault.example`) so browser cookie restrictions do not block authenticated cross-origin requests.
 
+## DropVault Storage Engine (DVSE)
+
+A new local-first Go blob engine is being developed in `backend/internal/dvse`. It stores content-addressed objects on a persistent local filesystem, streams uploads through a private staging directory, enforces a size limit, and verifies SHA-256 integrity.
+
+**Important:** DVSE is currently an isolated engine package with unit tests; the existing account/upload API still uses the S3-compatible adapter. It has not yet replaced the API's storage backend. The next integration step is to add a storage interface and an explicit local-disk configuration mode, then run end-to-end tests before switching any real uploads.
+
+See [the DVSE design and usage notes](backend/internal/dvse/README.md). This engine requires persistent disk and must not be deployed on Vercel Functions or another ephemeral serverless filesystem.
+
 ## Before a broad public launch
 
 This is an MVP implementation, not a completed security certification. Complete and verify these operational controls before accepting public customer data:

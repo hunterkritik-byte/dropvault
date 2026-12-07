@@ -177,9 +177,9 @@ Deploy the API with managed PostgreSQL, private S3-compatible object storage, an
 
 ## DropVault Storage Engine (DVSE)
 
-A new local-first Go blob engine is being developed in `backend/internal/dvse`. It stores content-addressed objects on a persistent local filesystem, streams uploads through a private staging directory, enforces a size limit, and verifies SHA-256 integrity.
+A local-first Go blob engine is being developed in `backend/internal/dvse`. It stores content-addressed objects on a persistent local filesystem, streams uploads through a private staging directory, verifies SHA-256 integrity, and now has a default 10 GiB global capacity limit shared by all users of one engine instance. It reconstructs committed usage at startup, deduplicates identical blobs, and releases capacity when blobs are deleted.
 
-**Important:** DVSE is currently an isolated engine package with unit tests; the existing account/upload API still uses the S3-compatible adapter. It has not yet replaced the API's storage backend. The next integration step is to add a storage interface and an explicit local-disk configuration mode, then run end-to-end tests before switching any real uploads.
+**Important:** DVSE remains an isolated engine package. Its in-process quota is not yet connected to the account/upload API, which still uses the S3-compatible adapter. Multi-process quota coordination and distributed storage are not implemented. The next integration step is to add a storage interface and an explicit local-disk configuration mode, then run end-to-end tests before switching any real uploads.
 
 See [the DVSE design and usage notes](backend/internal/dvse/README.md). This engine requires persistent disk and must not be deployed on Vercel Functions or another ephemeral serverless filesystem.
 
@@ -189,7 +189,7 @@ This is an MVP implementation, not a completed security certification. Complete 
 
 - Email verification, password reset, account recovery, and account deletion
 - Distributed rate limiting and bot/abuse controls (the current limiter is in-process)
-- Storage lifecycle policies, quotas, bandwidth limits, and cost alerts
+- API-integrated storage lifecycle policies, per-user quotas, bandwidth limits, and cost alerts (the DVSE global quota is not yet enforced by the current API)
 - Automated integration tests against real PostgreSQL, S3-compatible storage, and ClamAV
 - Monitoring, structured audit logs, alerting, backup/restore drills, and incident response
 - Privacy policy, terms, abuse reporting/takedown workflow, and retention policy

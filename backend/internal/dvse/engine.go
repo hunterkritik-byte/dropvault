@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -207,6 +208,12 @@ func (e *Engine) objectPath(digest string) (string, error) {
 }
 
 func syncDirectory(path string) error {
+	// Windows does not expose directory fsync through os.File.Sync. File
+	// contents are still flushed before publication; Unix also flushes the
+	// containing directory entry for stronger crash durability.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	dir, err := os.Open(path)
 	if err != nil {
 		return err

@@ -97,16 +97,3 @@ func (s *Server) streamLocalDownload(w http.ResponseWriter, r *http.Request, key
 	}
 }
 
-func (s *Server) deleteLocalObjectIfUnreferenced(ctx interface{ Done() <-chan struct{} }, digest string) error {
-	_ = ctx
-	var count int64
-	if err := s.db.QueryRow("SELECT COUNT(*) FROM files WHERE object_key=$1", digest).Scan(&count); err != nil {
-		return fmt.Errorf("count DVSE object references: %w", err)
-	}
-	if count == 0 {
-		if err := s.local.Delete(digest); err != nil && !errors.Is(err, io.EOF) {
-			return fmt.Errorf("delete unreferenced DVSE object: %w", err)
-		}
-	}
-	return nil
-}

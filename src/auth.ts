@@ -1,9 +1,10 @@
-import { createAuthClient } from "@neon/auth";
+import { createInternalNeonAuth } from "@neon/auth";
 
 const authURL = (import.meta as ImportMeta & { env: { VITE_NEON_AUTH_URL: string } }).env.VITE_NEON_AUTH_URL;
 if (!authURL) throw new Error("VITE_NEON_AUTH_URL is not configured");
 
-export const authClient = createAuthClient(authURL);
+const neonAuth = createInternalNeonAuth(authURL);
+export const authClient = neonAuth.adapter;
 
 function authError(error: unknown, fallback: string): Error {
   if (error && typeof error === "object" && "message" in error && typeof error.message === "string") return new Error(error.message);
@@ -26,8 +27,8 @@ export const auth = {
     if (error) throw authError(error, "Could not sign out.");
   },
   async bearerToken(): Promise<string> {
-    const { data, error } = await authClient.token();
-    if (error || !data?.token) throw authError(error, "Please sign in again.");
-    return data.token;
+    const token = await neonAuth.getJWTToken();
+    if (!token) throw new Error("Please sign in again.");
+    return token;
   },
 };

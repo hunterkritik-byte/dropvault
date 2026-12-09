@@ -2,8 +2,7 @@ package httpapi
 
 import (
 	"errors"
-	"fmt"
-	"io"
+		"io"
 	"mime"
 	"net/http"
 	"strconv"
@@ -31,11 +30,12 @@ func (s *Server) uploadLocalContent(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxFileBytes)
 	object, err := s.local.Put(r.Context(), r.Body)
-	if errors.Is(err, dvse.ErrTooLarge) || errors.Is(err, dvse.ErrStorageFull) {
+	var maxBytesErr *http.MaxBytesError
+	if errors.Is(err, dvse.ErrTooLarge) || errors.Is(err, dvse.ErrStorageFull) || errors.As(err, &maxBytesErr) {
 		status := http.StatusInsufficientStorage
 		code := "storage_quota_exceeded"
 		message := "DropVault's shared storage capacity is full"
-		if errors.Is(err, dvse.ErrTooLarge) {
+		if errors.Is(err, dvse.ErrTooLarge) || errors.As(err, &maxBytesErr) {
 			status, code, message = http.StatusRequestEntityTooLarge, "file_too_large", "File exceeds the maximum allowed size"
 		}
 		writeError(w, status, code, message)

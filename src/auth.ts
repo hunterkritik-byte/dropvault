@@ -22,6 +22,16 @@ export const auth = {
     if (error) throw authError(error, "Email or password is incorrect.");
     return data;
   },
+  async requestPasswordReset(email: string, redirectTo: string) {
+    const { data, error } = await authClient.requestPasswordReset({ email, redirectTo });
+    if (error) throw authError(error, "Could not request a password reset.");
+    return data;
+  },
+  async resetPassword(newPassword: string, token: string) {
+    const { data, error } = await authClient.resetPassword({ newPassword, token });
+    if (error) throw authError(error, "Could not reset your password.");
+    return data;
+  },
   async signOut() {
     const { error } = await authClient.signOut();
     if (error) throw authError(error, "Could not sign out.");

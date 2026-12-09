@@ -247,7 +247,7 @@ func (s *Server) cleanupExpired(ctx context.Context) error {
 			if _,err=tx.ExecContext(ctx,"DELETE FROM files WHERE id=$1 AND (scan_status='rejected' OR (expires_at IS NOT NULL AND expires_at<=NOW()))",item.id); err!=nil { _=tx.Rollback(); return err }
 			var refs int64; if err=tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM files WHERE object_key=$1",item.key).Scan(&refs); err!=nil { _=tx.Rollback(); return err }
 			if err=tx.Commit(); err!=nil{return err}
-			if refs==0 && item.key!="" { if err:=s.local.Delete(item.key); err!=nil && !errors.Is(err,sql.ErrNoRows) { log.Printf("dropvault DVSE object cleanup %s: %v",item.key,err) } }
+			if refs==0 && len(item.key)==64 { if err:=s.local.Delete(item.key); err!=nil && !errors.Is(err,sql.ErrNoRows) { log.Printf("dropvault DVSE object cleanup %s: %v",item.key,err) } }
 			continue
 		}
 		if err:=s.store.Delete(ctx,item.key);err!=nil{continue}

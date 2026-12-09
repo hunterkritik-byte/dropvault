@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDownToLine, ArrowUpRight, Check, Clock3, CloudUpload, Copy, File, LockKeyhole, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import { api, type FileRecord, type ShareInfo, type User } from "./api";
+import { auth } from "./auth";
 
 const formatBytes = (bytes: number) => {
   if (bytes < 1024) return bytes + " B";
@@ -8,6 +9,7 @@ const formatBytes = (bytes: number) => {
   if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
   return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
 };
+const uploadsEnabled = (import.meta as ImportMeta & { env?: { VITE_UPLOADS_ENABLED?: string } }).env?.VITE_UPLOADS_ENABLED !== "false";
 const shareToken = () => {
   const match = window.location.pathname.match(/^\/share\/([A-Za-z0-9_-]+)\/?$/);
   return match?.[1] ?? null;
@@ -50,8 +52,10 @@ export function App() {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {
-      const signedIn = mode === "register" ? await api.register(email, password) : await api.login(email, password);
-      setUser(signedIn); setPassword(""); setNotice("You're signed in.");
+      if (mode === "register") await auth.signUp(email, password);
+      else await auth.signIn(email, password);
+      const signedIn = await api.me();
+      setUser(signedIn); setPassword(""); setNotice(mode === "register" ? "Your account is ready." : "Signed in.");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not sign in."); }
     finally { setBusy(false); }
   };
@@ -104,7 +108,7 @@ export function App() {
   };
 
   const signOut = async () => {
-    try { await api.logout(); } finally { setUser(null); setFiles([]); setNotice(""); }
+    try { await auth.signOut(); } finally { setUser(null); setFiles([]); setNotice(""); }
   };
 
   if (token) return (
@@ -170,8 +174,8 @@ export function App() {
               <div className="form-row"><label htmlFor="file-expiry">Delete file after</label><select id="file-expiry" value={fileExpiry} onChange={e => setFileExpiry(Number(e.target.value))}><option value={24}>24 hours</option><option value={168}>7 days</option><option value={720}>30 days</option></select></div>
               <div className="form-row"><label htmlFor="share-expiry">Share link expires after</label><select id="share-expiry" value={shareExpiry} onChange={e => setShareExpiry(Number(e.target.value))}><option value={1}>1 hour</option><option value={24}>24 hours</option><option value={168}>7 days</option><option value={720}>30 days</option></select></div>
               {busy && progress > 0 && <div className="progress-wrap"><div className="progress-track"><span style={{ width: progress + "%" }} /></div><small>{progress < 85 ? "Uploading…" : "Scanning and finalizing…"}</small></div>}
-              <button className="create-button" disabled={!file || busy} onClick={upload}>{busy ? "Working…" : "Upload and create link"} <ArrowUpRight size={16} /></button>
-              <p className="fine-print">Uploads are sent directly to private object storage and must pass malware scanning before sharing.</p>
+              <button className="create-button" disabled={!uploadsEnabled || !file || busy} onClick={upload}>{!uploadsEnabled ? "Uploads paused in preview" : busy ? "Working…" : "Upload and create link"} <ArrowUpRight size={16} /></button>
+              <p className="fine-print">{uploadsEnabled ? "Uploads are sent directly to private object storage and must pass malware scanning before sharing." : "Uploads are temporarily disabled in this preview while malware scanning is being configured."}</p>
             </section>
 
             <section className="panel files-panel">

@@ -1,10 +1,9 @@
 import { createAuthClient } from "@neon/auth";
-import { BetterAuthReactAdapter } from "@neon/auth/react/adapters";
 
 const authURL = (import.meta as ImportMeta & { env: { VITE_NEON_AUTH_URL: string } }).env.VITE_NEON_AUTH_URL;
 if (!authURL) throw new Error("VITE_NEON_AUTH_URL is not configured");
 
-export const authClient = createAuthClient(authURL, { adapter: BetterAuthReactAdapter() });
+export const authClient = createAuthClient(authURL);
 
 function authError(error: unknown, fallback: string): Error {
   if (error && typeof error === "object" && "message" in error && typeof error.message === "string") return new Error(error.message);

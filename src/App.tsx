@@ -21,7 +21,10 @@ export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [files, setFiles] = useState<FileRecord[]>([]);
   const [share, setShare] = useState<ShareInfo | null>(null);
-  const [mode, setMode] = useState<"login" | "register">("register");
+  const resetToken = new URLSearchParams(window.location.search).get("token");
+  const resetError = new URLSearchParams(window.location.search).get("error");
+  const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">(() => resetToken ? "reset" : "register");
+  const [passwordConfirm, setPasswordConfirm] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [file, setFile] = useState<File | null>(null);
@@ -52,11 +55,25 @@ export function App() {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {
+      if (mode === "forgot") {
+        await auth.requestPasswordReset(email, window.location.origin + "/");
+        setNotice("If an account exists for that email, a password reset link has been sent. Check your inbox and spam folder.");
+        return;
+      }
+      if (mode === "reset") {
+        if (!resetToken) throw new Error("This reset link is missing or invalid. Request a new one.");
+        if (password !== passwordConfirm) throw new Error("The passwords do not match.");
+        await auth.resetPassword(password, resetToken);
+        window.history.replaceState({}, "", window.location.pathname);
+        setPassword(""); setPasswordConfirm(""); setMode("login");
+        setNotice("Password updated. You can now sign in with your new password.");
+        return;
+      }
       if (mode === "register") await auth.signUp(email, password);
       else await auth.signIn(email, password);
       const signedIn = await api.me();
       setUser(signedIn); setPassword(""); setNotice(mode === "register" ? "Your account is ready." : "Signed in.");
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not sign in."); }
+    } catch (e) { setError(e instanceof Error ? e.message : "Could not complete the request."); }
     finally { setBusy(false); }
   };
 
@@ -148,15 +165,19 @@ export function App() {
           </div>
           <form className="auth-card" onSubmit={authenticate}>
             <div className="eyebrow">YOUR DROPVAULT ACCOUNT</div>
-            <h2>{mode === "register" ? "Create your account" : "Welcome back"}</h2>
-            <p className="muted">Your files are private to your account.</p>
-            <label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>
-            <label>Password<input type="password" autoComplete={mode === "register" ? "new-password" : "current-password"} minLength={mode === "register" ? 12 : 1} required value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "register" ? "At least 12 characters" : "Your password"} /></label>
+            <h2>{mode === "register" ? "Create your account" : mode === "forgot" ? "Reset your password" : mode === "reset" ? "Choose a new password" : "Welcome back"}</h2>
+            <p className="muted">{mode === "forgot" ? "Enter your account email and we’ll send a secure reset link if it exists." : mode === "reset" ? "Choose a new password for your DropVault account." : "Your files are private to your account."}</p>
+            {mode !== "reset" && <label>Email address<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="you@example.com" /></label>}
+            {(mode === "login" || mode === "register" || mode === "reset") && <label>{mode === "reset" ? "New password" : "Password"}<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={mode === "login" ? 1 : 12} required value={password} onChange={e => setPassword(e.target.value)} placeholder={mode === "login" ? "Your password" : "At least 12 characters"} /></label>}
+            {mode === "reset" && <label>Confirm new password<input type="password" autoComplete="new-password" minLength={12} required value={passwordConfirm} onChange={e => setPasswordConfirm(e.target.value)} placeholder="Enter the new password again" /></label>}
             {mode === "register" && <p className="fine-print">Use at least 12 characters. Keep your password private.</p>}
+            {mode === "login" && <p className="auth-switch"><button type="button" onClick={() => { setMode("forgot"); setError(""); setNotice(""); }}>Forgot password?</button></p>}
+            {mode === "reset" && !resetToken && <p className="error-message" role="alert">This reset link is missing. Request a new password reset link.</p>}
+            {resetError && mode === "reset" && <p className="error-message" role="alert">This reset link is invalid or expired. Request a new one.</p>}
             {error && <p className="error-message" role="alert">{error}</p>}
             {notice && <p className="success-message" role="status">{notice}</p>}
-            <button className="create-button" disabled={busy}>{busy ? "Please wait…" : mode === "register" ? "Create account" : "Sign in"} <ArrowUpRight size={16} /></button>
-            <p className="auth-switch">{mode === "register" ? "Already have an account?" : "New to DropVault?"} <button type="button" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); }}>{mode === "register" ? "Sign in" : "Create account"}</button></p>
+            <button className="create-button" disabled={busy || (mode === "reset" && !resetToken)}>{busy ? "Please wait…" : mode === "register" ? "Create account" : mode === "forgot" ? "Send reset link" : mode === "reset" ? "Update password" : "Sign in"} <ArrowUpRight size={16} /></button>
+            {mode === "forgot" || mode === "reset" ? <p className="auth-switch"><button type="button" onClick={() => { setMode("login"); setError(""); setNotice(""); }}>Back to sign in</button></p> : <p className="auth-switch">{mode === "register" ? "Already have an account?" : "New to DropVault?"} <button type="button" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); setNotice(""); }}>{mode === "register" ? "Sign in" : "Create account"}</button></p>}
           </form>
         </section>
       ) : (

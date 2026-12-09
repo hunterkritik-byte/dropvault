@@ -73,6 +73,10 @@ func (s *Server) createUpload(w http.ResponseWriter,r *http.Request) {
 	_,err=tx.ExecContext(r.Context(),`INSERT INTO files(id,owner_id,original_name,object_key,content_type,size_bytes,scan_status,expires_at) VALUES($1,$2,$3,$4,$5,$6,'pending_scan',$7)`,id,userIDFrom(r),name,key,contentType,input.SizeBytes,expires)
 	if err!=nil { writeError(w,500,"database_error","Could not create upload");return }
 	if err=tx.Commit();err!=nil { writeError(w,500,"database_error","Could not reserve upload");return }
+	if s.local != nil {
+		writeJSON(w,http.StatusCreated,map[string]any{"file_id":id,"upload_url":"/api/v1/uploads/"+id+"/content","upload_method":"PUT","upload_fields":map[string]string{},"expires_at":expires,"max_file_bytes":s.cfg.MaxFileBytes})
+		return
+	}
 	uploadURL,uploadFields,err:=s.store.PresignUpload(r.Context(),key,contentType,input.SizeBytes,uploadURLLifetime)
 	if err!=nil { _,_=s.db.ExecContext(r.Context(),"DELETE FROM files WHERE id=$1",id);writeError(w,503,"storage_unavailable","File storage is temporarily unavailable");return }
 	writeJSON(w,http.StatusCreated,map[string]any{"file_id":id,"upload_url":uploadURL.String(),"upload_method":"POST","upload_fields":uploadFields,"expires_at":expires,"upload_url_expires_in_seconds":int(uploadURLLifetime.Seconds()),"max_file_bytes":s.cfg.MaxFileBytes})
@@ -85,6 +89,32 @@ func (s *Server) completeUpload(w http.ResponseWriter,r *http.Request) {
 	err:=s.db.QueryRowContext(r.Context(),"SELECT object_key,size_bytes FROM files WHERE id=$1 AND owner_id=$2 AND scan_status='pending_scan'",id,userIDFrom(r)).Scan(&key,&expected)
 	if errors.Is(err,sql.ErrNoRows) { writeError(w,404,"upload_not_found","Pending upload was not found");return }
 	if err!=nil { writeError(w,500,"database_error","Could not verify upload");return }
+	if s.local != nil {
+		reader, object, openErr := s.local.Open(key)
+		if openErr != nil || object.Size != expected {
+			if reader != nil { _ = reader.Close() }
+			writeError(w,422,"upload_incomplete","Uploaded object is missing or its size does not match")
+			return
+		}
+		scanErr := s.scanner.Scan(r.Context(), reader)
+		closeErr := reader.Close()
+		if scanErr != nil {
+			if errors.Is(scanErr,malware.ErrInfected) {
+				_,_ = s.db.ExecContext(r.Context(),"UPDATE files SET scan_status='rejected' WHERE id=$1 AND owner_id=$2",id,userIDFrom(r))
+				writeError(w,422,"file_rejected","The file did not pass the malware safety scan")
+				return
+			}
+			writeError(w,503,"scanner_unavailable","The file is quarantined because its safety scan could not complete")
+			return
+		}
+		if closeErr != nil { writeError(w,503,"storage_unavailable","Could not finish reading uploaded file"); return }
+		result, updateErr := s.db.ExecContext(r.Context(),"UPDATE files SET scan_status='available' WHERE id=$1 AND owner_id=$2 AND scan_status='pending_scan' AND (expires_at IS NULL OR expires_at>NOW())",id,userIDFrom(r))
+		if updateErr != nil { writeError(w,500,"database_error","Could not complete upload"); return }
+		rows,_ := result.RowsAffected()
+		if rows == 0 { writeError(w,409,"upload_expired","Upload expired or is no longer pending"); return }
+		writeJSON(w,200,map[string]string{"status":"available","file_id":id})
+		return
+	}
 	info,err:=s.store.Stat(r.Context(),key)
 	if err!=nil || info.Size!=expected { writeError(w,422,"upload_incomplete","Uploaded object is missing or its size does not match");return }
 	quarantineKey:=key+".scan"
@@ -133,8 +163,20 @@ func (s *Server) deleteFile(w http.ResponseWriter,r *http.Request) {
 	err:=s.db.QueryRowContext(r.Context(),"SELECT object_key FROM files WHERE id=$1 AND owner_id=$2",id,userIDFrom(r)).Scan(&key)
 	if errors.Is(err,sql.ErrNoRows) { writeError(w,404,"file_not_found","File was not found");return }
 	if err!=nil { writeError(w,500,"database_error","Could not find file");return }
-	if err:=s.store.Delete(r.Context(),key);err!=nil { writeError(w,503,"storage_unavailable","Could not delete stored file; try again");return }
-	if _,err:=s.db.ExecContext(r.Context(),"DELETE FROM files WHERE id=$1 AND owner_id=$2",id,userIDFrom(r));err!=nil { writeError(w,500,"database_error","Object deleted but metadata cleanup failed");return }
+	if s.local != nil {
+		tx, txErr := s.db.BeginTx(r.Context(),nil)
+		if txErr != nil { writeError(w,500,"database_error","Could not delete file"); return }
+		defer tx.Rollback()
+		if _,txErr=tx.ExecContext(r.Context(),"SELECT pg_advisory_xact_lock(hashtextextended($1,0))","dvse-object:"+key); txErr != nil { writeError(w,500,"database_error","Could not lock stored object"); return }
+		if _,txErr=tx.ExecContext(r.Context(),"DELETE FROM files WHERE id=$1 AND owner_id=$2",id,userIDFrom(r)); txErr != nil { writeError(w,500,"database_error","Could not delete file metadata"); return }
+		var refs int64
+		if txErr=tx.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM files WHERE object_key=$1",key).Scan(&refs); txErr != nil { writeError(w,500,"database_error","Could not check shared object references"); return }
+		if txErr=tx.Commit(); txErr != nil { writeError(w,500,"database_error","Could not commit file deletion"); return }
+		if refs==0 { if txErr=s.local.Delete(key); txErr!=nil && !errors.Is(txErr,sql.ErrNoRows) { writeError(w,503,"storage_unavailable","Metadata deleted but stored bytes could not be reclaimed"); return } }
+	} else {
+		if err:=s.store.Delete(r.Context(),key);err!=nil { writeError(w,503,"storage_unavailable","Could not delete stored file; try again");return }
+		if _,err:=s.db.ExecContext(r.Context(),"DELETE FROM files WHERE id=$1 AND owner_id=$2",id,userIDFrom(r));err!=nil { writeError(w,500,"database_error","Object deleted but metadata cleanup failed");return }
+	}
 	writeJSON(w,200,map[string]string{"status":"deleted"})
 }
 
@@ -171,10 +213,11 @@ func (s *Server) getShare(w http.ResponseWriter,r *http.Request) {
 
 func (s *Server) downloadShare(w http.ResponseWriter,r *http.Request) {
 	token:=r.PathValue("token")
-	var id,key,name string
-	err:=s.db.QueryRowContext(r.Context(),`SELECT sl.id::text,f.object_key,f.original_name FROM share_links sl JOIN files f ON f.id=sl.file_id WHERE sl.token_hash=$1 AND sl.revoked_at IS NULL AND sl.expires_at>NOW() AND f.scan_status='available' AND (f.expires_at IS NULL OR f.expires_at>NOW())`,tokenHash(token)).Scan(&id,&key,&name)
+	var id,key,name,contentType string
+	err:=s.db.QueryRowContext(r.Context(),`SELECT sl.id::text,f.object_key,f.original_name,f.content_type FROM share_links sl JOIN files f ON f.id=sl.file_id WHERE sl.token_hash=$1 AND sl.revoked_at IS NULL AND sl.expires_at>NOW() AND f.scan_status='available' AND (f.expires_at IS NULL OR f.expires_at>NOW())`,tokenHash(token)).Scan(&id,&key,&name,&contentType)
 	if errors.Is(err,sql.ErrNoRows) { writeError(w,404,"share_unavailable","This share link is expired, revoked, or unavailable");return }
 	if err!=nil { writeError(w,500,"database_error","Could not prepare download");return }
+	if s.local != nil { if _,err:=s.db.ExecContext(r.Context(),"UPDATE share_links SET access_count=access_count+1 WHERE id=$1",id); err!=nil { writeError(w,500,"database_error","Could not record download"); return }; s.streamLocalDownload(w,r,key,name,contentType); return }
 	url,err:=s.store.PresignGet(r.Context(),key,cleanFilename(name),60*time.Second)
 	if err!=nil { writeError(w,503,"storage_unavailable","Download is temporarily unavailable");return }
 	if _,err:=s.db.ExecContext(r.Context(),"UPDATE share_links SET access_count=access_count+1 WHERE id=$1",id);err!=nil { writeError(w,500,"database_error","Could not record download");return }
@@ -198,6 +241,15 @@ func (s *Server) cleanupExpired(ctx context.Context) error {
 	if err:=rows.Err();err!=nil{rows.Close();return err}
 	rows.Close()
 	for _,item:=range items{
+		if s.local != nil {
+			tx,err:=s.db.BeginTx(ctx,nil); if err!=nil{return err}
+			if _,err=tx.ExecContext(ctx,"SELECT pg_advisory_xact_lock(hashtextextended($1,0))","dvse-object:"+item.key); err!=nil { _=tx.Rollback(); return err }
+			if _,err=tx.ExecContext(ctx,"DELETE FROM files WHERE id=$1 AND (scan_status='rejected' OR (expires_at IS NOT NULL AND expires_at<=NOW()))",item.id); err!=nil { _=tx.Rollback(); return err }
+			var refs int64; if err=tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM files WHERE object_key=$1",item.key).Scan(&refs); err!=nil { _=tx.Rollback(); return err }
+			if err=tx.Commit(); err!=nil{return err}
+			if refs==0 && item.key!="" { if err:=s.local.Delete(item.key); err!=nil && !errors.Is(err,sql.ErrNoRows) { log.Printf("dropvault DVSE object cleanup %s: %v",item.key,err) } }
+			continue
+		}
 		if err:=s.store.Delete(ctx,item.key);err!=nil{continue}
 		_ = s.store.Delete(ctx,item.key+".scan")
 		if _,err:=s.db.ExecContext(ctx,"DELETE FROM files WHERE id=$1 AND (scan_status='rejected' OR (expires_at IS NOT NULL AND expires_at<=NOW()))",item.id);err!=nil{return err}

@@ -7,6 +7,7 @@ import (
 	"log"
 	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -172,7 +173,7 @@ func (s *Server) deleteFile(w http.ResponseWriter,r *http.Request) {
 		var refs int64
 		if txErr=tx.QueryRowContext(r.Context(),"SELECT COUNT(*) FROM files WHERE object_key=$1",key).Scan(&refs); txErr != nil { writeError(w,500,"database_error","Could not check shared object references"); return }
 		if txErr=tx.Commit(); txErr != nil { writeError(w,500,"database_error","Could not commit file deletion"); return }
-		if refs==0 { if txErr=s.local.Delete(key); txErr!=nil && !errors.Is(txErr,sql.ErrNoRows) { writeError(w,503,"storage_unavailable","Metadata deleted but stored bytes could not be reclaimed"); return } }
+		if refs==0 { if txErr=s.local.Delete(key); txErr!=nil && !errors.Is(txErr,os.ErrNotExist) { writeError(w,503,"storage_unavailable","Metadata deleted but stored bytes could not be reclaimed"); return } }
 	} else {
 		if err:=s.store.Delete(r.Context(),key);err!=nil { writeError(w,503,"storage_unavailable","Could not delete stored file; try again");return }
 		if _,err:=s.db.ExecContext(r.Context(),"DELETE FROM files WHERE id=$1 AND owner_id=$2",id,userIDFrom(r));err!=nil { writeError(w,500,"database_error","Object deleted but metadata cleanup failed");return }
@@ -247,7 +248,7 @@ func (s *Server) cleanupExpired(ctx context.Context) error {
 			if _,err=tx.ExecContext(ctx,"DELETE FROM files WHERE id=$1 AND (scan_status='rejected' OR (expires_at IS NOT NULL AND expires_at<=NOW()))",item.id); err!=nil { _=tx.Rollback(); return err }
 			var refs int64; if err=tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM files WHERE object_key=$1",item.key).Scan(&refs); err!=nil { _=tx.Rollback(); return err }
 			if err=tx.Commit(); err!=nil{return err}
-			if refs==0 && len(item.key)==64 { if err:=s.local.Delete(item.key); err!=nil && !errors.Is(err,sql.ErrNoRows) { log.Printf("dropvault DVSE object cleanup %s: %v",item.key,err) } }
+			if refs==0 && len(item.key)==64 { if err:=s.local.Delete(item.key); err!=nil && !errors.Is(err,os.ErrNotExist) { log.Printf("dropvault DVSE object cleanup %s: %v",item.key,err) } }
 			continue
 		}
 		if err:=s.store.Delete(ctx,item.key);err!=nil{continue}

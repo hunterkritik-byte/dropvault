@@ -23,7 +23,7 @@ export function App() {
   const [share, setShare] = useState<ShareInfo | null>(null);
   const resetToken = new URLSearchParams(window.location.search).get("token");
   const resetError = new URLSearchParams(window.location.search).get("error");
-  const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">(() => resetToken ? "reset" : "register");
+  const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">(() => resetToken || resetError ? "reset" : "register");
   const [passwordConfirm, setPasswordConfirm] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

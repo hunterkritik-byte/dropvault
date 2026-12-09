@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowDownToLine, ArrowUpRight, Check, Clock3, CloudUpload, Copy, File, LockKeyhole, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import { api, type FileRecord, type ShareInfo, type User } from "./api";
+import { auth } from "./auth";
 
 const formatBytes = (bytes: number) => {
   if (bytes < 1024) return bytes + " B";
@@ -50,8 +51,10 @@ export function App() {
     event.preventDefault();
     setBusy(true); setError(""); setNotice("");
     try {
-      const signedIn = mode === "register" ? await api.register(email, password) : await api.login(email, password);
-      setUser(signedIn); setPassword(""); setNotice("You're signed in.");
+      if (mode === "register") await auth.signUp(email, password);
+      else await auth.signIn(email, password);
+      const signedIn = await api.me();
+      setUser(signedIn); setPassword(""); setNotice(mode === "register" ? "Your account is ready." : "Signed in.");
     } catch (e) { setError(e instanceof Error ? e.message : "Could not sign in."); }
     finally { setBusy(false); }
   };
@@ -104,7 +107,7 @@ export function App() {
   };
 
   const signOut = async () => {
-    try { await api.logout(); } finally { setUser(null); setFiles([]); setNotice(""); }
+    try { await auth.signOut(); } finally { setUser(null); setFiles([]); setNotice(""); }
   };
 
   if (token) return (

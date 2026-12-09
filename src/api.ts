@@ -3,7 +3,7 @@ const API_BASE_URL = (import.meta as ImportMeta & { env?: { VITE_API_BASE_URL?: 
 export type User = { id: string; email: string; created_at: string };
 export type FileRecord = { id: string; name: string; content_type: string; size_bytes: number; status: "pending_scan" | "available" | "rejected"; created_at: string; expires_at?: string };
 export type ShareInfo = { name: string; content_type: string; size_bytes: number; expires_at: string };
-type UploadTicket = { file_id: string; upload_url: string; upload_method: "POST"; upload_fields: Record<string, string> };
+type UploadTicket = { file_id: string; upload_url: string; upload_method: "POST" | "PUT"; upload_fields?: Record<string, string> };
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
@@ -30,11 +30,23 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name: file.name, content_type: file.type || "application/octet-stream", size_bytes: file.size, expires_in_hours: expiresInHours }),
     });
-    const form = new FormData();
-    for (const [key, value] of Object.entries(ticket.upload_fields)) form.append(key, value);
-    form.append("file", file, file.name);
-    const response = await fetch(ticket.upload_url, { method: ticket.upload_method, body: form });
-    if (!response.ok) throw new Error("Object storage rejected the upload. Check the storage CORS policy and try again.");
+    let response: Response;
+    if (ticket.upload_method === "PUT") {
+      response = await fetch(`${API_BASE_URL}${ticket.upload_url}`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+        body: file,
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message || `Upload failed (${response.status})`);
+    } else {
+      const form = new FormData();
+      for (const [key, value] of Object.entries(ticket.upload_fields ?? {})) form.append(key, value);
+      form.append("file", file, file.name);
+      response = await fetch(ticket.upload_url, { method: ticket.upload_method, body: form });
+      if (!response.ok) throw new Error("Object storage rejected the upload. Check the storage CORS policy and try again.");
+    }
     onProgress(85);
     await request(`/uploads/${encodeURIComponent(ticket.file_id)}/complete`, { method: "POST" });
     onProgress(100);

@@ -12,6 +12,7 @@ import (
 
 	"github.com/hunterkritik-byte/dropvault/backend/internal/config"
 	"github.com/hunterkritik-byte/dropvault/backend/internal/database"
+	"github.com/hunterkritik-byte/dropvault/backend/internal/dvse"
 	"github.com/hunterkritik-byte/dropvault/backend/internal/httpapi"
 	"github.com/hunterkritik-byte/dropvault/backend/internal/scanner"
 	"github.com/hunterkritik-byte/dropvault/backend/internal/storage"
@@ -27,17 +28,27 @@ func main() {
 	if err != nil { log.Fatalf("database startup: %v", err) }
 	defer db.Close()
 
-	objects, err := storage.NewS3(cfg.S3Endpoint,cfg.S3AccessKey,cfg.S3SecretKey,cfg.S3Bucket,cfg.S3Region,cfg.S3UseSSL)
-	if err != nil { log.Fatalf("object storage setup: %v",err) }
-	if err := objects.EnsureBucket(startupCtx,cfg.S3Region); err != nil { log.Fatalf("object storage bucket: %v",err) }
-
 	av := scanner.ClamAV{Address:cfg.ClamAVAddress,Timeout:3*time.Minute}
-	handler := httpapi.New(db,objects,av,cfg)
-	server := &http.Server{Addr:cfg.Addr,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:30*time.Second,WriteTimeout:4*time.Minute,IdleTimeout:90*time.Second,MaxHeaderBytes:1<<20}
+	var handler http.Handler
+	var cleanupServer *httpapi.Server
+	if cfg.StorageBackend == "dvse" {
+		local, err := dvse.New(dvse.Config{RootDir:cfg.DVSERootDir,MaxObjectSize:cfg.MaxFileBytes,MaxStorageBytes:cfg.DVSEMaxStorageBytes})
+		if err != nil { log.Fatalf("DVSE startup: %v",err) }
+		used, capacity := local.Usage()
+		log.Printf("DVSE local storage active: %d/%d bytes used",used,capacity)
+		handler = httpapi.NewWithDVSE(db,local,av,cfg)
+		cleanupServer = httpapi.NewLocalCleanupRunner(db,local)
+	} else {
+		objects, err := storage.NewS3(cfg.S3Endpoint,cfg.S3AccessKey,cfg.S3SecretKey,cfg.S3Bucket,cfg.S3Region,cfg.S3UseSSL)
+		if err != nil { log.Fatalf("object storage setup: %v",err) }
+		if err := objects.EnsureBucket(startupCtx,cfg.S3Region); err != nil { log.Fatalf("object storage bucket: %v",err) }
+		handler = httpapi.New(db,objects,av,cfg)
+		cleanupServer = httpapi.NewCleanupRunner(db,objects)
+	}
+	server := &http.Server{Addr:cfg.Addr,Handler:handler,ReadHeaderTimeout:5*time.Second,ReadTimeout:4*time.Minute,WriteTimeout:4*time.Minute,IdleTimeout:90*time.Second,MaxHeaderBytes:1<<20}
 
 	ctx, stop := signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
 	defer stop()
-	cleanupServer := httpapi.NewCleanupRunner(db,objects)
 	go cleanupServer.RunCleanup(ctx)
 
 	go func() {

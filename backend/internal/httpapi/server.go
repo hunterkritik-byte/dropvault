@@ -10,6 +10,7 @@ import (
 
 	"github.com/hunterkritik-byte/dropvault/backend/internal/config"
 	"github.com/hunterkritik-byte/dropvault/backend/internal/storage"
+	"github.com/hunterkritik-byte/dropvault/backend/internal/dvse"
 )
 
 func allowedOrigin(allowed []string, origin string) bool { for _,item:=range allowed { if item==origin { return true } }; return false }
@@ -17,17 +18,27 @@ func allowedOrigin(allowed []string, origin string) bool { for _,item:=range all
 type malwareScanner interface { Scan(context.Context, io.Reader) error }
 
 func NewCleanupRunner(db *sql.DB, store *storage.S3) *Server { return &Server{db: db, store: store} }
+func NewLocalCleanupRunner(db *sql.DB, local *dvse.Engine) *Server { return &Server{db: db, local: local} }
 
 type Server struct {
 	db *sql.DB
 	store *storage.S3
+	local *dvse.Engine
 	scanner malwareScanner
 	limiter *rateLimiter
 	cfg config.Config
 }
 
 func New(db *sql.DB, store *storage.S3, scan malwareScanner, cfg config.Config) http.Handler {
-	s := &Server{db: db, store: store, scanner: scan, cfg: cfg, limiter: newRateLimiter()}
+	return newServer(db, store, nil, scan, cfg)
+}
+
+func NewWithDVSE(db *sql.DB, local *dvse.Engine, scan malwareScanner, cfg config.Config) http.Handler {
+	return newServer(db, nil, local, scan, cfg)
+}
+
+func newServer(db *sql.DB, store *storage.S3, local *dvse.Engine, scan malwareScanner, cfg config.Config) http.Handler {
+	s := &Server{db: db, store: store, local: local, scanner: scan, cfg: cfg, limiter: newRateLimiter()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", s.health)
 	mux.HandleFunc("GET /api/v1/ready", s.ready)
@@ -36,6 +47,7 @@ func New(db *sql.DB, store *storage.S3, scan malwareScanner, cfg config.Config) 
 	mux.HandleFunc("POST /api/v1/auth/logout", s.logout)
 	mux.Handle("GET /api/v1/auth/me", s.requireAuth(http.HandlerFunc(s.me)))
 	mux.Handle("POST /api/v1/uploads", s.requireAuth(s.limiter.limit(20,time.Minute,http.HandlerFunc(s.createUpload))))
+	mux.Handle("PUT /api/v1/uploads/{id}/content", s.requireAuth(s.limiter.limit(20,time.Minute,http.HandlerFunc(s.uploadLocalContent))))
 	mux.Handle("POST /api/v1/uploads/{id}/complete", s.requireAuth(s.limiter.limit(30,time.Minute,http.HandlerFunc(s.completeUpload))))
 	mux.Handle("GET /api/v1/files", s.requireAuth(http.HandlerFunc(s.listFiles)))
 	mux.Handle("DELETE /api/v1/files/{id}", s.requireAuth(http.HandlerFunc(s.deleteFile)))
@@ -62,7 +74,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Credentials","true")
 			w.Header().Set("Vary","Origin")
 			w.Header().Set("Access-Control-Allow-Headers","Content-Type")
-			w.Header().Set("Access-Control-Allow-Methods","GET, POST, DELETE, OPTIONS")
+			w.Header().Set("Access-Control-Allow-Methods","GET, POST, PUT, DELETE, OPTIONS")
 		}
 		if r.Method==http.MethodOptions { w.WriteHeader(http.StatusNoContent); return }
 		next.ServeHTTP(w,r)

@@ -10,7 +10,7 @@ Privacy-first file sharing with private object storage, malware scanning, expiri
 - Android: Capacitor Android wrapper; GitHub Actions builds a debug APK
 - API: Go 1.24, `net/http`
 - Database: PostgreSQL with embedded SQL migrations
-- Object storage: S3-compatible private bucket (MinIO locally; compatible providers can be used)
+- Object storage: S3-compatible private bucket (default) or local DVSE filesystem engine (10 GiB shared quota by default)
 - Malware scanning: ClamAV daemon; files stay quarantined unless scanning returns clean
 - Password hashing: Argon2id
 - Sessions: random opaque tokens, SHA-256 hashes stored server-side, HttpOnly cookies
@@ -111,7 +111,7 @@ Requirements: Go 1.24+, Node.js 24+, npm, Docker Compose, and an Android SDK onl
 | `COOKIE_SECURE` | Must be true on HTTPS deployments |
 | `VITE_API_BASE_URL` | API origin embedded into web and APK builds |
 
-The API refuses to start without PostgreSQL, S3 credentials, ClamAV, a public app URL, and allowed origins. This is deliberate: it fails closed instead of accepting uploads that cannot be scanned.
+The API always requires PostgreSQL, ClamAV, a public app URL, and allowed origins. With `STORAGE_BACKEND=s3` it also requires S3 credentials. With `STORAGE_BACKEND=dvse`, uploads stream through the Go API into the local DVSE engine and the S3 credentials are not required. The local disk must be persistent.
 
 ## Object-storage CORS
 
@@ -177,11 +177,11 @@ Deploy the API with managed PostgreSQL, private S3-compatible object storage, an
 
 ## DropVault Storage Engine (DVSE)
 
-A local-first Go blob engine is being developed in `backend/internal/dvse`. It stores content-addressed objects on a persistent local filesystem, streams uploads through a private staging directory, verifies SHA-256 integrity, and now has a default 10 GiB global capacity limit shared by all users of one engine instance. It reconstructs committed usage at startup, deduplicates identical blobs, and releases capacity when blobs are deleted.
+A local-first Go blob engine in `backend/internal/dvse` is selectable with `STORAGE_BACKEND=dvse`. In this mode, authenticated uploads stream through the Go API into DVSE, are scanned by ClamAV before becoming available, and shared downloads stream through the API. The default capacity is 10 GiB shared across this API instance; configure `DVSE_MAX_STORAGE_BYTES` to change it. Identical content is deduplicated, and deletion only reclaims a blob when no file record references it.
 
-**Important:** DVSE remains an isolated engine package. Its in-process quota is not yet connected to the account/upload API, which still uses the S3-compatible adapter. Multi-process quota coordination and distributed storage are not implemented. The next integration step is to add a storage interface and an explicit local-disk configuration mode, then run end-to-end tests before switching any real uploads.
+**Important limitations:** DVSE is single-node local-disk storage. Its quota coordination is in-process only; do not run multiple API replicas against the same storage directory. The host needs persistent disk with sufficient free capacity. Vercel Functions and other ephemeral serverless filesystems are not suitable. This is not a public hosted cloud-storage service until deployed on a persistent host.
 
-See [the DVSE design and usage notes](backend/internal/dvse/README.md). This engine requires persistent disk and must not be deployed on Vercel Functions or another ephemeral serverless filesystem.
+Set `STORAGE_BACKEND=dvse`, `DVSE_ROOT_DIR=/var/lib/dropvault`, and optionally `DVSE_MAX_STORAGE_BYTES=10737418240`. See [the DVSE design and usage notes](backend/internal/dvse/README.md).
 
 ## Before a broad public launch
 
@@ -189,7 +189,7 @@ This is an MVP implementation, not a completed security certification. Complete 
 
 - Email verification, password reset, account recovery, and account deletion
 - Distributed rate limiting and bot/abuse controls (the current limiter is in-process)
-- API-integrated storage lifecycle policies, per-user quotas, bandwidth limits, and cost alerts (the DVSE global quota is not yet enforced by the current API)
+- Storage lifecycle policies, per-user quota configuration, bandwidth limits, and cost alerts
 - Automated integration tests against real PostgreSQL, S3-compatible storage, and ClamAV
 - Monitoring, structured audit logs, alerting, backup/restore drills, and incident response
 - Privacy policy, terms, abuse reporting/takedown workflow, and retention policy

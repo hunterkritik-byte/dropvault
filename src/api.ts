@@ -35,7 +35,7 @@ export const api = {
       const uploadTarget = /^https?:\/\//i.test(ticket.upload_url) ? ticket.upload_url : `${API_BASE_URL}${ticket.upload_url}`;
       response = await fetch(uploadTarget, {
         method: "PUT",
-        credentials: "include",
+        credentials: "omit",
         headers: { "Content-Type": file.type || "application/octet-stream" },
         body: file,
       });

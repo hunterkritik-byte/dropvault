@@ -9,7 +9,10 @@ const formatBytes = (bytes: number) => {
   if (bytes < 1024 * 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + " MB";
   return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
 };
-const uploadsEnabled = (import.meta as ImportMeta & { env?: { VITE_UPLOADS_ENABLED?: string } }).env?.VITE_UPLOADS_ENABLED !== "false";
+const uploadEnv = (import.meta as ImportMeta & { env?: { VITE_UPLOADS_ENABLED?: string; VITE_UPLOAD_SCAN_MODE?: string } }).env;
+const uploadsEnabled = uploadEnv?.VITE_UPLOADS_ENABLED !== "false";
+const uploadScanMode = uploadEnv?.VITE_UPLOAD_SCAN_MODE ?? "clamav";
+const isAllowedUpload = (file: File | null) => Boolean(file && /\\.(txt|md|json)$/i.test(file.name) && file.size > 0 && file.size <= 5 * 1024 * 1024);
 const shareToken = () => {
   const match = window.location.pathname.match(/^\/share\/([A-Za-z0-9_-]+)\/?$/);
   return match?.[1] ?? null;
@@ -84,7 +87,9 @@ export function App() {
       const id = await api.upload(file, fileExpiry, setProgress);
       const link = await api.createShare(id, Math.min(shareExpiry, fileExpiry));
       setShareURL(link.url); setShareId(link.id);
-      setNotice("Upload scanned and stored. Your share link is ready.");
+      setNotice(uploadScanMode === "text-only"
+        ? "Text-only checks passed and your file is stored. This mode does not provide antivirus scanning."
+        : "Upload scanned and stored. Your share link is ready.");
       setFile(null);
       if (inputRef.current) inputRef.current.value = "";
       await refreshFiles();
@@ -160,8 +165,10 @@ export function App() {
           <div className="auth-intro">
             <div className="eyebrow"><span className="pulse" /> PRIVATE FILE SHARING, SIMPLIFIED</div>
             <h1>Share files.<br /><span>Keep control.</span></h1>
-            <p className="hero-description">Upload files to private cloud storage, scan them before sharing, and control access with links that expire.</p>
-            <div className="trust-line"><ShieldCheck size={16} /> Private storage · Malware scanning · Revocable links</div>
+            <p className="hero-description">{uploadScanMode === "text-only"
+              ? "Store small text files in private cloud storage. Text-only checks reject binary content, but this free mode does not provide antivirus scanning."
+              : "Upload files to private cloud storage, scan them before sharing, and control access with links that expire."}</p>
+            <div className="trust-line"><ShieldCheck size={16} /> {uploadScanMode === "text-only" ? "Private storage · Text-only checks (no antivirus) · Revocable links" : "Private storage · Malware scanning · Revocable links"}</div>
           </div>
           <form className="auth-card" onSubmit={authenticate}>
             <div className="eyebrow">YOUR DROPVAULT ACCOUNT</div>
@@ -186,23 +193,24 @@ export function App() {
           <div className="dashboard-grid">
             <section className="panel upload-panel-real">
               <div className="panel-heading"><div><div className="eyebrow">UPLOAD</div><h2>Share a new file</h2></div><CloudUpload size={23} /></div>
-              <input ref={inputRef} type="file" hidden onChange={e => setFile(e.target.files?.[0] ?? null)} />
+              <input ref={inputRef} type="file" accept=".txt,.md,.json,text/plain,text/markdown,application/json" hidden onChange={e => setFile(e.target.files?.[0] ?? null)} />
               <button className="drop-zone" onClick={() => inputRef.current?.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); setFile(e.dataTransfer.files?.[0] ?? null); }}>
                 <span className="upload-icon"><CloudUpload size={28} /></span>
                 <strong>{file ? file.name : "Drop a file here, or browse"}</strong>
-                <span>{file ? formatBytes(file.size) : "Maximum file size: 100 MB"}</span>
+                <span>{file ? formatBytes(file.size) : uploadScanMode === "text-only" ? "TXT, Markdown, JSON · Maximum 5 MB" : "Maximum file size: 100 MB"}</span>
               </button>
+              {file && !isAllowedUpload(file) && <p className="error-message" role="alert">Choose a .txt, .md, or .json file up to 5 MB.</p>}
               <div className="form-row"><label htmlFor="file-expiry">Delete file after</label><select id="file-expiry" value={fileExpiry} onChange={e => setFileExpiry(Number(e.target.value))}><option value={24}>24 hours</option><option value={168}>7 days</option><option value={720}>30 days</option></select></div>
               <div className="form-row"><label htmlFor="share-expiry">Share link expires after</label><select id="share-expiry" value={shareExpiry} onChange={e => setShareExpiry(Number(e.target.value))}><option value={1}>1 hour</option><option value={24}>24 hours</option><option value={168}>7 days</option><option value={720}>30 days</option></select></div>
-              {busy && progress > 0 && <div className="progress-wrap"><div className="progress-track"><span style={{ width: progress + "%" }} /></div><small>{progress < 85 ? "Uploading…" : "Scanning and finalizing…"}</small></div>}
-              <button className="create-button" disabled={!uploadsEnabled || !file || busy} onClick={upload}>{!uploadsEnabled ? "Uploads paused in preview" : busy ? "Working…" : "Upload and create link"} <ArrowUpRight size={16} /></button>
-              <p className="fine-print">{uploadsEnabled ? "Uploads are sent directly to private object storage and must pass malware scanning before sharing." : "Uploads are temporarily disabled in this preview while malware scanning is being configured."}</p>
+              {busy && progress > 0 && <div className="progress-wrap"><div className="progress-track"><span style={{ width: progress + "%" }} /></div><small>{progress < 85 ? "Uploading…" : uploadScanMode === "text-only" ? "Checking text and finalizing…" : "Scanning and finalizing…"}</small></div>}
+              <button className="create-button" disabled={!uploadsEnabled || !isAllowedUpload(file) || busy} onClick={upload}>{!uploadsEnabled ? "Uploads paused in preview" : busy ? "Working…" : "Upload and create link"} <ArrowUpRight size={16} /></button>
+              <p className="fine-print">{!uploadsEnabled ? "Uploads are temporarily disabled in this preview." : uploadScanMode === "text-only" ? "Free limited mode: .txt, .md, and .json only, up to 5 MB. Text validation is not antivirus scanning." : "Uploads are sent directly to private object storage and must pass malware scanning before sharing."}</p>
             </section>
 
             <section className="panel files-panel">
               <div className="panel-heading"><div><div className="eyebrow">YOUR STORAGE</div><h2>Your files <span className="count-pill">{files.length}</span></h2></div><button className="refresh-button" onClick={() => refreshFiles()} aria-label="Refresh files">↻</button></div>
               {files.length === 0 ? <div className="empty-state"><File size={28} /><strong>No files yet</strong><span>Your uploaded files will appear here.</span></div> :
-                <div className="file-list">{files.map(item => <article className="file-row" key={item.id}><span className="file-row-icon"><File size={18} /></span><div className="file-row-info"><strong title={item.name}>{item.name}</strong><span>{formatBytes(item.size_bytes)} · {item.status === "available" ? "Scanned and ready" : item.status.replace("_", " ")}</span></div><div className="file-row-actions">{item.status === "available" && <button title="Create share link" onClick={() => createLink(item)} disabled={busy}><Copy size={15} /></button>}<button title="Delete file" onClick={() => removeFile(item)} disabled={busy}><Trash2 size={15} /></button></div></article>)}</div>}
+                <div className="file-list">{files.map(item => <article className="file-row" key={item.id}><span className="file-row-icon"><File size={18} /></span><div className="file-row-info"><strong title={item.name}>{item.name}</strong><span>{formatBytes(item.size_bytes)} · {item.status === "available" ? uploadScanMode === "text-only" ? "Text checks passed" : "Scanned and ready" : item.status.replace("_", " ")}</span></div><div className="file-row-actions">{item.status === "available" && <button title="Create share link" onClick={() => createLink(item)} disabled={busy}><Copy size={15} /></button>}<button title="Delete file" onClick={() => removeFile(item)} disabled={busy}><Trash2 size={15} /></button></div></article>)}</div>}
             </section>
           </div>
           {shareURL && <div className="share-result"><div><Check size={18} /><div><strong>Your share link is ready</strong><span>{shareURL}</span></div></div><div className="share-actions"><button onClick={copyLink}><Copy size={15} /> Copy link</button><button className="revoke-button" onClick={revokeCurrentShare} disabled={busy}>Revoke</button></div></div>}

@@ -12,7 +12,7 @@ const formatBytes = (bytes: number) => {
 const uploadEnv = (import.meta as ImportMeta & { env?: { VITE_UPLOADS_ENABLED?: string; VITE_UPLOAD_SCAN_MODE?: string } }).env;
 const uploadsEnabled = uploadEnv?.VITE_UPLOADS_ENABLED !== "false";
 const uploadScanMode = uploadEnv?.VITE_UPLOAD_SCAN_MODE ?? "clamav";
-const isAllowedUpload = (file: File | null) => Boolean(file && /\\.(txt|md|json)$/i.test(file.name) && file.size > 0 && file.size <= 5 * 1024 * 1024);
+const isAllowedUpload = (file: File | null) => Boolean(file && /\.(txt|md|json)$/i.test(file.name) && file.size > 0 && file.size <= 5 * 1024 * 1024);
 const shareToken = () => {
   const match = window.location.pathname.match(/^\/share\/([A-Za-z0-9_-]+)\/?$/);
   return match?.[1] ?? null;
